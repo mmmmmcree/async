@@ -6,6 +6,7 @@
 #include <async/core/details/StorageLayout.h>
 #include <async/core/details/containers/FixedCapacityList.h>
 #include <async/core/queue/utils/drain.h>
+#include <async/core/scheduling/declarations/enums.h>
 #include <async/core/stream/utils/pull_all.h>
 
 #include <array>
@@ -44,7 +45,7 @@ private:
         SubmissionEndpoint & operator=(const SubmissionEndpoint &) = delete;
         SubmissionEndpoint & operator=(SubmissionEndpoint &&) = delete;
     public:
-        SubmissionQueue & getQueue(std::size_t band) noexcept { return m_sink.getQueue(band); }
+        SubmissionQueue & getQueue(Priority priority) noexcept { return m_sink.getQueue(priority); }
         admission_t & getAdmission() noexcept { return m_admission; }
     private:
         Submission m_sink;
@@ -136,25 +137,25 @@ public:
         for (const auto & [is_shared, port] : info.getTargets()) {
             m_scheduler_targets.emplace_back(is_shared ? nullptr : &m_local_targets[port]);
         }
-        for (std::size_t band = 0; band < k_priority_count; ++band) {
-            for (ExecutionTarget & target : m_shared_targets) { m_execution_inputs.emplace_back(&target.getQueue(band)); }
+        for (Priority priority : k_priorities) {
+            for (ExecutionTarget & target : m_shared_targets) { m_execution_inputs.emplace_back(&target.getQueue(priority)); }
         }
         for (std::size_t i = 0; i <= shared; ++i) {
             m_executors.emplace_back(std::span {m_execution_inputs}, shared, i % shared, coordinator);
         }
         for (ExecutionTarget & target : m_local_targets) {
             const std::size_t first = m_execution_inputs.size();
-            for (std::size_t band = 0; band < k_priority_count; ++band) { m_execution_inputs.emplace_back(&target.getQueue(band)); }
+            for (Priority priority : k_priorities) { m_execution_inputs.emplace_back(&target.getQueue(priority)); }
             m_executors.emplace_back(std::span {m_execution_inputs}.subspan(first, k_priority_count), 1, 0, coordinator);
         }
         for (std::size_t dispatcher = 0; dispatcher < info.getDispatcherCount(); ++dispatcher) {
             const std::size_t first = m_request_inputs.size();
             std::size_t count = 0;
-            for (std::size_t band = 0; band < k_priority_count; ++band) {
+            for (Priority priority : k_priorities) {
                 count = 1;
-                m_request_inputs.emplace_back(&m_submissions[0].getQueue(band));
+                m_request_inputs.emplace_back(&m_submissions[0].getQueue(priority));
                 for (std::size_t port = dispatcher; port < ports; port += info.getDispatcherCount()) {
-                    m_request_inputs.emplace_back(&m_submissions[port + 1].getQueue(band));
+                    m_request_inputs.emplace_back(&m_submissions[port + 1].getQueue(priority));
                     ++count;
                 }
             }
@@ -174,8 +175,8 @@ public:
         for (DispatchComponent & dispatcher : m_dispatchers) { dispatcher.cancel(coordinator); }
         CompletionTracker<Cancel, Coordinator> sink {Cancel {}, coordinator};
         const auto cancel_target = [&sink](ExecutionTarget & target) {
-            for (std::size_t band = 0; band < k_priority_count; ++band) {
-                std::ranges::for_each(queue::utils::drain(target.getQueue(band)),
+            for (Priority priority : k_priorities) {
+                std::ranges::for_each(queue::utils::drain(target.getQueue(priority)),
                     [&sink](Record & record) noexcept { sink.receive(record); });
             }
         };

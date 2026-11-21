@@ -6,6 +6,7 @@
 #include <async/core/notify/declarations/concepts.h>
 #include <async/core/queue/declarations/concepts.h>
 #include <async/core/scheduling/declarations/concepts.h>
+#include <async/core/scheduling/declarations/enums.h>
 #include <async/core/sink/declarations/concepts.h>
 #include <async/core/stream/declarations/concepts.h>
 #include <async/core/worker/thread/declarations/concepts.h>
@@ -31,7 +32,7 @@ template <typename Components, typename Notifier,
     typename Dispatcher = typename Components::template dispatcher_t<RequestStream, DispatchSink>,
     typename Executor = typename Components::template executor_t<ExecutionStream, ExecuteSink>,
     typename DispatchingExecutor = typename Components::template dispatching_executor_t<Dispatcher, Executor>>
-concept context_component_assembly_c = requires(Submission & submission, Target & target, std::size_t band) {
+concept context_component_assembly_c = requires(Submission & submission, Target & target, Priority priority) {
     requires std::default_initializable<SubmissionQueue> and std::default_initializable<ExecutionQueue>;
     requires queue_c<SubmissionQueue> and queue_c<ExecutionQueue>;
     requires SubmissionQueue::k_supports_multiple_producers and SubmissionQueue::k_supports_multiple_consumers;
@@ -41,8 +42,8 @@ concept context_component_assembly_c = requires(Submission & submission, Target 
     requires std::same_as<typename Submission::value_t, Record> and std::same_as<typename Target::value_t, Record>
         and std::same_as<typename DispatchSink::value_t, Record>;
     requires std::constructible_from<Submission, Notifier> and std::constructible_from<Target, Notifier>;
-    { submission.getQueue(band) } noexcept -> std::same_as<SubmissionQueue &>;
-    { target.getQueue(band) } noexcept -> std::same_as<ExecutionQueue &>;
+    { submission.getQueue(priority) } noexcept -> std::same_as<SubmissionQueue &>;
+    { target.getQueue(priority) } noexcept -> std::same_as<ExecutionQueue &>;
     requires std::constructible_from<RequestBand, std::span<SubmissionQueue *>>;
     requires std::constructible_from<ExecutionBand, std::span<ExecutionQueue *>, std::size_t>;
     requires std::constructible_from<RequestStream, std::span<RequestBand>>
