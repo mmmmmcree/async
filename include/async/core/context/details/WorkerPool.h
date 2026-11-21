@@ -18,7 +18,7 @@ public:
     static constexpr StorageRequirements get_storage_requirements(std::size_t count) noexcept
     { return StorageRequirements::for_type<Worker>(count); }
 public:
-    ~WorkerPool() noexcept { this->join(); }
+    ~WorkerPool() noexcept = default;
     WorkerPool() noexcept = default;
     WorkerPool(const WorkerPool &) = delete;
     WorkerPool(WorkerPool &&) = delete;

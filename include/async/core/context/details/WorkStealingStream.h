@@ -1,6 +1,6 @@
 #pragma once
 
-#include <async/core/details/concepts/constructible.h>
+#include <async/core/policy/declarations/concepts.h>
 #include <async/core/queue/utils/pop_one.h>
 #include <async/core/policy/utils/selected.h>
 
@@ -8,12 +8,13 @@
 #include <cstdint>
 #include <ranges>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 namespace lcf::async::details {
 
 template <consumer_queue_c Queue, typename StealSelectionPolicy>
-requires Queue::k_supports_multiple_consumers
+requires Queue::k_supports_multiple_consumers and selection_policy_c<StealSelectionPolicy, std::span<Queue *>>
 class WorkStealingStream
 {
     using QueueSpan = std::span<Queue *>;
@@ -23,7 +24,7 @@ public:
     ~WorkStealingStream() noexcept = default;
     WorkStealingStream() = delete;
     WorkStealingStream(QueueSpan queues, std::uint64_t local_index, StealSelectionPolicy selection_policy = {}) noexcept(
-        all_nothrow_move_constructible_c<StealSelectionPolicy>) :
+        std::is_nothrow_move_constructible_v<StealSelectionPolicy>) :
         m_queues(queues), m_local_index(local_index), m_selection_policy(std::move(selection_policy)) {}
     WorkStealingStream(const WorkStealingStream &) = default;
     WorkStealingStream(WorkStealingStream &&) = default;

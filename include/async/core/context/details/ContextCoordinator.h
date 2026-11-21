@@ -30,10 +30,7 @@ public:
         m_outstanding.fetch_add(1, std::memory_order_acq_rel);
         return true;
     }
-    void endSubmission() noexcept
-    {
-        m_submissions.leave();
-    }
+    void endSubmission() noexcept { m_submissions.leave(); }
     void complete() noexcept
     {
         m_outstanding.fetch_sub(1, std::memory_order_acq_rel);
@@ -41,16 +38,18 @@ public:
     }
     void closeSubmissions() noexcept
     {
-        m_submissions.close();
-        m_submissions.wait();
-        m_signal_p->notifyAll();
+        const bool just_closed = m_submissions.close();
+        m_submissions.waitUntilQuiescent();
+        if (just_closed) { m_signal_p->notifyAll(); }
     }
-    void requestStop() noexcept { m_executions.close(); m_signal_p->notifyAll(); }
+    void requestStop() noexcept
+    {
+        if (m_executions.close()) { m_signal_p->notifyAll(); }
+    }
     bool isStopRequested() const noexcept { return m_executions.isClosed(); }
-    bool areSubmissionsClosed() const noexcept { return m_submissions.isClosed(); }
     bool beginExecution() noexcept { return m_executions.tryEnter(); }
     void endExecution() noexcept { m_executions.leave(); }
-    void waitForExecutions() const noexcept { m_executions.wait(); }
+    void waitForExecutions() const noexcept { m_executions.waitUntilQuiescent(); }
     void reportErrorCode(std::error_code ec) noexcept
     {
         if (not ec) { return; }

@@ -1,13 +1,14 @@
 #pragma once
 
 #include <async/core/context/details/ContextCoordinator.h>
-#include <async/core/context/details/ContextTracking.h>
+#include <async/core/context/details/TrackedCompletionSink.h>
 #include <async/core/context/details/DispatchRequestSink.h>
 #include <async/core/context/details/DispatchRequestStream.h>
 #include <async/core/context/details/PriorityStream.h>
 #include <async/core/context/details/WorkStealingStream.h>
 #include <async/core/driver/dispatcher/declarations/concepts.h>
 #include <async/core/notify/EventPumpSignal.h>
+#include <async/core/notify/SemaphoreEvent.h>
 #include <async/core/notify/SignalNotifier.h>
 #include <async/core/notify/declarations/concepts.h>
 #include <async/core/policy/RoundRobin.h>
@@ -19,6 +20,7 @@
 #include <async/core/worker/thread/declarations/concepts.h>
 
 #include <span>
+#include <type_traits>
 
 namespace lcf::async::details {
 
@@ -45,7 +47,7 @@ template <typename Components, typename Signal,
     typename ExecuteSink = typename Components::template execute_sink_t<Record>,
     typename CancelSink = typename Components::template cancel_sink_t<Record>,
     typename Dispatcher = typename Components::template dispatcher_t<RequestStream, DispatchSink>,
-    typename Completion = CompletionTracker<ExecuteSink, ContextCoordinator<Signal>>,
+    typename Completion = TrackedCompletionSink<ExecuteSink, ContextCoordinator<Signal>>,
     typename Executor = typename Components::template executor_t<ExecutionStream, Completion>>
 concept context_component_assembly_c = requires(Submission & submission, Target & target, Priority priority) {
     requires std::default_initializable<SubmissionQueue> and std::default_initializable<ExecutionQueue>;
@@ -71,12 +73,10 @@ concept context_component_assembly_c = requires(Submission & submission, Target 
 LCF_ASYNC_EXPORT
 namespace lcf::async {
 
-template <typename Components>
-concept context_components_c = requires {
-    typename Components::event_pump_t;
+template <typename Components, typename Pump = notify::SemaphoreEvent>
+concept context_components_c = (not std::is_rvalue_reference_v<Pump>)
+    and notify::event_pump_c<std::remove_reference_t<Pump>> and requires {
     typename Components::thread_handle_t;
-    requires notify::event_pump_c<typename Components::event_pump_t>;
-    requires std::default_initializable<typename Components::event_pump_t>;
     requires join_handle_c<typename Components::thread_handle_t>;
     requires std::default_initializable<typename Components::thread_handle_t>;
     requires std::assignable_from<typename Components::thread_handle_t &, typename Components::thread_handle_t>;
@@ -86,7 +86,7 @@ concept context_components_c = requires {
     requires scheduling_record_c<typename Components::record_t>;
     requires std::same_as<typename Components::executable_t, typename Components::record_t::executable_t>;
     requires std::constructible_from<typename Components::record_t, typename Components::executable_t &>;
-    requires details::context_component_assembly_c<Components, notify::EventPumpSignal<typename Components::event_pump_t>>;
+    requires details::context_component_assembly_c<Components, notify::EventPumpSignal<std::remove_reference_t<Pump>>>;
 };
 
 } // namespace lcf::async

@@ -5,7 +5,6 @@
 #include <async/core/context/declarations/structs.h>
 #include <async/core/scheduling/declarations/enums.h>
 
-#include <exception>
 #include <memory_resource>
 #include <span>
 #include <utility>
@@ -20,7 +19,7 @@ class ContextInfo
     inline static std::uint32_t s_next_domain_id {k_unbound_domain_id + 1};
 public:
     ~ContextInfo() noexcept = default;
-    ContextInfo() = delete;
+    ContextInfo() noexcept = default;
     explicit ContextInfo(std::pmr::memory_resource & configuration_resource) noexcept :
         m_targets(&configuration_resource), m_priorities(&configuration_resource) {}
     ContextInfo(const ContextInfo &) = delete;

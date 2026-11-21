@@ -13,10 +13,11 @@
 namespace lcf::async::details {
 
 template <consumer_queue_c Queue, typename InputSelectionPolicy, typename RequestSelectionPolicy>
-requires linked_node_c<typename Queue::value_t>
+requires linked_node_c<typename Queue::value_t> and selection_policy_c<InputSelectionPolicy, std::span<Queue *>>
 class DispatchRequestStream
 {
     enum class Source { eIncoming, ePending };
+    inline static constexpr std::array k_sources {Source::eIncoming, Source::ePending};
 public:
     using value_t = typename Queue::value_t;
 public:
@@ -32,9 +33,9 @@ public:
 public:
     value_t * pullOne() noexcept
     {
-        for (const Source source : m_sources | utils::selected(m_request_policy)) {
+        for (const Source source : k_sources | utils::selected(m_request_policy)) {
             value_t * record_p = source == Source::ePending
-                ? queue::utils::pop_one(m_pending)
+                ? queue::utils::pop_one(m_pending_requests)
                 : queue::utils::pop_one(m_queues | utils::selected(m_input_policy));
             if (record_p) { return record_p; }
         }
@@ -42,20 +43,19 @@ public:
     }
     value_t * pullAny() noexcept
     {
-        if (value_t * record_p = queue::utils::pop_one(m_pending)) { return record_p; }
+        if (value_t * record_p = queue::utils::pop_one(m_pending_requests)) { return record_p; }
         return queue::utils::pop_one(m_queues);
     }
-    void requeue(value_t & record) noexcept { m_pending.pushBack(record); }
+    void requeue(value_t & record) noexcept { m_pending_requests.pushBack(record); }
     bool isEmpty() const noexcept
     {
-        return m_pending.isEmpty() and std::ranges::all_of(m_queues, [](Queue * queue_p) { return queue_p->isEmpty(); });
+        return m_pending_requests.isEmpty() and std::ranges::all_of(m_queues, [](Queue * queue_p) { return queue_p->isEmpty(); });
     }
 private:
     std::span<Queue *> m_queues;
-    queue::intrusive::Queue<value_t> m_pending;
+    queue::intrusive::Queue<value_t> m_pending_requests;
     InputSelectionPolicy m_input_policy;
     RequestSelectionPolicy m_request_policy;
-    std::array<Source, 2> m_sources {Source::eIncoming, Source::ePending};
 };
 
 } // namespace lcf::async::details
