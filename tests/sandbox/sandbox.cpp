@@ -2,7 +2,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <iomanip>
+#include <format>
 #include <iostream>
 #include <memory_resource>
 #include <optional>
@@ -128,17 +128,17 @@ int main()
     driver.join();
     const bool parallel = outcome.m_left.m_start_tp < outcome.m_right.m_finish_tp and outcome.m_right.m_start_tp < outcome.m_left.m_finish_tp;
     const bool on_caller = outcome.m_receiver_thread_id == caller_thread_id;
-    std::cout << std::boolalpha << "result: " << outcome.m_value << ", branches overlap: " << parallel
-        << ", receiver on caller thread: " << on_caller
-        << ", completed: " << outcome.m_completed.load(std::memory_order_acquire) << '\n'
-        << "caller thread_id: " << caller_thread_id << ", receiver thread_id: " << outcome.m_receiver_thread_id << '\n';
+    std::cout << std::format(
+        "result: {}, branches overlap: {}, receiver on caller thread: {}, completed: {}\n"
+        "caller thread_id: {}, receiver thread_id: {}\n",
+        outcome.m_value, parallel, on_caller, outcome.m_completed.load(std::memory_order_acquire),
+        caller_thread_id, outcome.m_receiver_thread_id);
     const auto print_trace = [start_tp](const char * name, const ExecutionTrace & trace) {
         const auto start_ms = std::chrono::duration<double, std::milli>(trace.m_start_tp - start_tp).count();
         const auto finish_ms = std::chrono::duration<double, std::milli>(trace.m_finish_tp - start_tp).count();
-        std::cout << name << ": thread_id: " << trace.m_thread_id
-            << ", start_tp: " << start_ms << " ms, finish_tp: " << finish_ms << " ms\n";
+        std::cout << std::format("{}: thread_id: {}, start_tp: {:.3f} ms, finish_tp: {:.3f} ms\n",
+            name, trace.m_thread_id, start_ms, finish_ms);
     };
-    std::cout << std::fixed << std::setprecision(3);
     print_trace("left", outcome.m_left);
     print_trace("right", outcome.m_right);
     return not run_ec and outcome.m_value == 42 and parallel and on_caller ? 0 : 1;
