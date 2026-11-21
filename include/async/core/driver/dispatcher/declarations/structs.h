@@ -19,10 +19,8 @@ public:
     DispatchReport & operator=(const DispatchReport &) noexcept = default;
     DispatchReport & operator=(DispatchReport &&) noexcept = default;
 public:
-    static DispatchReport make_from_succeeded(std::uint64_t dispatched_count = 1) noexcept
-    { return {dispatched_count, {}}; }
-    static DispatchReport make_from_error_code(std::error_code ec) noexcept
-    { return {0, ec}; }
+    static DispatchReport make_from_succeeded(std::uint64_t dispatched_count = 1) noexcept { return {dispatched_count, {}}; }
+    static DispatchReport make_from_error_code(std::error_code ec) noexcept { return {0, ec}; }
     static DispatchReport make_from_drive_result(std::error_code ec) noexcept
     {
         if (not ec) { return make_from_succeeded(); }
