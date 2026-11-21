@@ -28,13 +28,11 @@ public:
             m_semaphore.acquire();
             acquired = true;
         } else { acquired = m_semaphore.try_acquire_until(deadline); }
-        // A timeout must leave a racing wake pending. Clear only after consuming its permit.
         if (acquired) { (void)m_pending.exchange(false, std::memory_order_acq_rel); }
         return {};
     }
     void wake() noexcept
     {
-        // At most one outstanding permit represents all coalesced wakes.
         if (not m_pending.exchange(true, std::memory_order_acq_rel)) { m_semaphore.release(); }
     }
 private:
