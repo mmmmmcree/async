@@ -1,17 +1,16 @@
 #include "library_under_test.h"
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <format>
 #include <iostream>
 #include <memory_resource>
 #include <optional>
+#include <semaphore>
+#include <stop_token>
 #include <thread>
-#include <vector>
 
 namespace async = lcf::async;
 namespace ex = async::exec;
-using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
 template <async::operation_state_c Operation>
@@ -43,103 +42,101 @@ private:
     std::optional<async::ServiceHandle> m_handle;
 };
 
-struct ExecutionTrace
-{
-    std::thread::id m_thread_id;
-    Clock::time_point m_start_tp, m_finish_tp;
-};
-
-struct Outcome
-{
-    int m_value = 0;
-    ExecutionTrace m_left, m_right;
-    std::thread::id m_receiver_thread_id;
-    std::atomic<bool> m_completed {false};
-};
-
-class Receiver
+class MergeReceiver
 {
 public:
     using receiver_concept = async::protocols::receiver_t;
-    ~Receiver() noexcept = default;
-    Receiver() = delete;
-    explicit Receiver(Outcome & outcome) noexcept : m_outcome_p(&outcome) {}
-    Receiver(const Receiver &) noexcept = default;
-    Receiver(Receiver &&) noexcept = default;
-    Receiver & operator=(const Receiver &) noexcept = default;
-    Receiver & operator=(Receiver &&) noexcept = default;
-    void set_value(int value) && noexcept
+    ~MergeReceiver() noexcept = default;
+    MergeReceiver() = delete;
+    MergeReceiver(int & sum, std::thread::id & thread, std::stop_source & done) noexcept :
+        m_sum_p(&sum), m_thread_p(&thread), m_done_p(&done) {}
+    MergeReceiver(const MergeReceiver &) noexcept = default;
+    MergeReceiver(MergeReceiver &&) noexcept = default;
+    MergeReceiver & operator=(const MergeReceiver &) noexcept = default;
+    MergeReceiver & operator=(MergeReceiver &&) noexcept = default;
+    void set_value(int left, int right) && noexcept
     {
-        m_outcome_p->m_value = value;
-        m_outcome_p->m_receiver_thread_id = std::this_thread::get_id();
-        m_outcome_p->m_completed.store(true, std::memory_order_release);
+        *m_thread_p = std::this_thread::get_id();
+        *m_sum_p = left + right;
+        m_done_p->request_stop();
     }
-    template <typename Error> void set_error(Error &&) && noexcept { this->finish(); }
-    void set_stopped() && noexcept { this->finish(); }
+    template <typename Error> void set_error(Error &&) && noexcept { m_done_p->request_stop(); }
+    void set_stopped() && noexcept { m_done_p->request_stop(); }
 private:
-    void finish() noexcept { m_outcome_p->m_completed.store(true, std::memory_order_release); }
-    Outcome * m_outcome_p;
+    int * m_sum_p;
+    std::thread::id * m_thread_p;
+    std::stop_source * m_done_p;
 };
+
 int main()
 {
-    const auto start_tp = Clock::now();
-    std::array<std::byte, 4096> configuration_bytes;
-    std::pmr::monotonic_buffer_resource configuration {configuration_bytes.data(), configuration_bytes.size(), std::pmr::null_memory_resource()};
-    async::ContextInfo info {configuration};
-    info.setWorkerCount(2).setDispatcherCount(2).setServiceCapacity(1);
-    const auto caller = info.addPort(async::Priority::eHigh);
-    const auto shared = info.addSharedScheduler();
-    const auto [runtime_size, runtime_alignment, worker_size, worker_alignment] = info.getStorageRequirements<>();
-    const auto runtime_capacity = runtime_size + runtime_alignment - 1;
-    const auto worker_capacity = worker_size + worker_alignment - 1;
-    std::vector<std::byte> storage_bytes(runtime_capacity + worker_capacity);
-    std::pmr::monotonic_buffer_resource runtime_memory_resource {storage_bytes.data(), runtime_capacity, std::pmr::null_memory_resource()};
-    std::pmr::monotonic_buffer_resource worker_memory_resource {storage_bytes.data() + runtime_capacity, worker_capacity, std::pmr::null_memory_resource()};
-    info.setMemoryResources(runtime_memory_resource, worker_memory_resource);
+    std::array<std::byte, 16 * 1024> storage;
+    std::pmr::monotonic_buffer_resource memory {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     async::Context context;
-    if (const auto ec = context.create(std::move(info))) { std::cerr << ec.message(); return 1; }
-    const auto submission_port = context.getSubmissionPort(caller);
-    auto shared_scheduler = submission_port.getSchedulerHandle(shared);
+    std::optional<async::PortToken> caller;
+    std::optional<async::SchedulerToken> shared;
+    {
+        async::ContextInfo info;
+        info.setMemoryResources(memory, memory).setWorkerCount(2).setDispatcherCount(2).setServiceCapacity(1);
+        caller = info.addPort(async::Priority::eHigh);
+        shared = info.addSharedScheduler();
+        if (const auto ec = context.create(info)) { std::cerr << ec.message() << '\n'; return 1; }
+    }
+    const auto submission_port = context.getSubmissionPort(*caller);
+    auto shared_scheduler = submission_port.getSchedulerHandle(*shared);
     shared_scheduler.setPriority(async::Priority::eNormal);
     const auto caller_scheduler = submission_port.getPortSchedulerHandle();
-    Outcome outcome;
-    const auto caller_thread_id = std::this_thread::get_id();
-    const auto branch = [shared_scheduler](int value, ExecutionTrace & trace) {
-        return ex::schedule(shared_scheduler) | ex::then([value, &trace]() noexcept {
-            trace.m_thread_id = std::this_thread::get_id();
-            trace.m_start_tp = Clock::now();
-            std::this_thread::sleep_for(100ms);
-            trace.m_finish_tp = Clock::now();
+
+    struct BranchRun {
+        std::binary_semaphore started {0};
+        std::thread::id thread;
+        bool overlapped = false;
+    };
+    BranchRun left, right;
+    const auto branch = [&](int value, BranchRun & self, BranchRun & peer) {
+        return ex::schedule(shared_scheduler) | ex::then([value, &self, &peer]() noexcept {
+            self.thread = std::this_thread::get_id();
+            self.started.release();
+            self.overlapped = peer.started.try_acquire_for(2s);
             return value;
         });
     };
-    auto graph = ex::when_all(branch(20, outcome.m_left), branch(22, outcome.m_right))
-        | ex::then([](int left, int right) noexcept { return left + right; }) | ex::continues_on(caller_scheduler);
-    auto operation = ex::connect(std::move(graph), Receiver {outcome});
-    OneShotTimer service {operation};
-    if (const auto ec = context.registerService(service)) { std::cerr << ec.message(); return 1; }
+    auto graph = ex::when_all(branch(20, left, right), branch(22, right, left))
+        | ex::continues_on(caller_scheduler);
+    int sum = 0;
+    std::thread::id merge_thread;
+    std::stop_source done;
+    auto operation = ex::connect(std::move(graph), MergeReceiver {sum, merge_thread, done});
+    OneShotTimer timer {operation};
+    if (const auto ec = context.registerService(timer)) { std::cerr << ec.message() << '\n'; return 1; }
+
     std::error_code run_ec;
     std::thread driver {[&] { run_ec = context.run(); }};
-    auto execution_port = context.getExecutionPort(caller);
-    while (not outcome.m_completed.load(std::memory_order_acquire)) {
-        if (const auto report = execution_port.waitAndExecuteOne(); report.isStopped() or report.isFailed()) { break; }
+    const auto driver_thread = driver.get_id();
+    const auto caller_thread = std::this_thread::get_id();
+    auto execution_port = context.getExecutionPort(*caller);
+    while (not done.stop_requested()) {
+        if (not execution_port.waitAndExecuteOne(done.get_token())) { break; }
     }
-    context.closeSubmissions();
+    if (done.stop_requested()) { context.closeSubmissions(); }
+    else { context.requestStopProcessing(); }
     driver.join();
-    const bool parallel = outcome.m_left.m_start_tp < outcome.m_right.m_finish_tp and outcome.m_right.m_start_tp < outcome.m_left.m_finish_tp;
-    const bool on_caller = outcome.m_receiver_thread_id == caller_thread_id;
-    std::cout << std::format(
-        "result: {}, branches overlap: {}, receiver on caller thread: {}, completed: {}\n"
-        "caller thread_id: {}, receiver thread_id: {}\n",
-        outcome.m_value, parallel, on_caller, outcome.m_completed.load(std::memory_order_acquire),
-        caller_thread_id, outcome.m_receiver_thread_id);
-    const auto print_trace = [start_tp](const char * name, const ExecutionTrace & trace) {
-        const auto start_ms = std::chrono::duration<double, std::milli>(trace.m_start_tp - start_tp).count();
-        const auto finish_ms = std::chrono::duration<double, std::milli>(trace.m_finish_tp - start_tp).count();
-        std::cout << std::format("{}: thread_id: {}, start_tp: {:.3f} ms, finish_tp: {:.3f} ms\n",
-            name, trace.m_thread_id, start_ms, finish_ms);
+    if (run_ec) { std::cerr << run_ec.message() << '\n'; return 1; }
+    const auto role = [&](std::thread::id id) {
+        if (id == std::thread::id {}) { return "did not run"; }
+        if (id == driver_thread) { return "driver"; }
+        return id == caller_thread ? "caller" : "worker";
     };
-    print_trace("left", outcome.m_left);
-    print_trace("right", outcome.m_right);
-    return not run_ec and outcome.m_value == 42 and parallel and on_caller ? 0 : 1;
+    const bool parallel = left.overlapped and right.overlapped and left.thread != right.thread;
+    const bool on_caller = merge_thread == caller_thread;
+    std::cout << std::format(
+        "context.run()             thread {}\n"
+        "left  [shared scheduler]  thread {} ({})\n"
+        "right [shared scheduler]  thread {} ({})\n"
+        "caller driving local port thread {}\n"
+        "merge [local scheduler]   thread {} ({})\n"
+        "parallel: {}, merge on caller: {}, sum: {}\n",
+        driver_thread, left.thread, role(left.thread), right.thread, role(right.thread),
+        caller_thread, merge_thread, role(merge_thread), parallel, on_caller, sum);
+    return parallel and left.thread != caller_thread and right.thread != caller_thread and on_caller and sum == 42 ? 0 : 1;
 }
