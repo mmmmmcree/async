@@ -2,7 +2,7 @@
 
 #include <async/config/macros.h>
 #include <async/core/error.h>
-#include <async/core/executor/declarations/enums.h>
+#include <async/core/driver/executor/declarations/enums.h>
 
 #include <cstdint>
 #include <system_error>

@@ -2,7 +2,7 @@
 
 #include <async/config/macros.h>
 #include <async/core/driver/BasicDriver.h>
-#include <async/core/executor/declarations/structs.h>
+#include <async/core/driver/executor/declarations/structs.h>
 
 LCF_ASYNC_EXPORT
 namespace lcf::async {

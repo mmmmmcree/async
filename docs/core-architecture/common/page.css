@@ -68,8 +68,9 @@ pre code { padding: 0; }
 figcaption { min-height: 2.65rem; display: flex; align-items: center; justify-content: space-between; gap: .65rem; padding: .35rem .65rem .35rem 1rem; border-bottom: 1px solid var(--line); border-radius: 7px 7px 0 0; background: var(--paper); font-size: .9rem; font-weight: 650; }
 .doc-section figcaption { background: var(--section-bg); color: var(--section-accent); border-bottom-color: var(--section-border); }
 .diagram-tools { display: flex; gap: .15rem; flex: none; color: var(--muted); }
-.diagram-viewport { border-radius: 0 0 7px 7px; }
-.diagram-view { position: relative; height: var(--graph-height, min(var(--diagram-height), 74svh)); min-height: 12rem; overflow: clip; border-radius: inherit; }
+.diagram-tools [data-action="resize"] { cursor: ns-resize; touch-action: none; }
+.diagram-viewport { height: var(--canvas-height, auto); border-radius: 0 0 7px 7px; }
+.diagram-view { position: relative; height: var(--canvas-height, var(--graph-height, min(var(--diagram-height), 74svh))); min-height: var(--canvas-height, 12rem); overflow: clip; border-radius: inherit; }
 .graph-canvas, .graph-nodes { position: absolute; inset: 0; }
 .graph-canvas { cursor: grab; }
 .graph-canvas:active { cursor: grabbing; }
@@ -119,15 +120,16 @@ button.graph-node:is(:hover, :focus-visible, [aria-expanded="true"]) { border-co
   .layout:has(> .toc[data-open]) { padding-inline-start: calc(var(--page-padding) + var(--toc-width)); }
   .toc[data-open] ~ main figcaption { flex-wrap: wrap; row-gap: .25rem; }
   .toc[data-open] ~ main figcaption > :first-child { flex: 1 1 12ch; }
-  .toc[data-open] ~ main .diagram-tools { margin-inline-start: auto; }
+  .toc[data-open] ~ main .diagram-tools { flex-wrap: wrap; justify-content: end; max-width: 100%; margin-inline-start: auto; }
   .navigation-toggle { display: inline-flex; flex: none; }
   .toc { display: none; position: fixed; z-index: 5; inset-block: var(--topbar-height) 0; inset-inline-start: 0; width: var(--toc-width); max-height: none; padding: 1rem .65rem; overflow: auto; overscroll-behavior: contain; border: 0; border-inline-end: 1px solid var(--line); background: var(--paper); }
   .toc[data-open] { display: block; }
   .toc ul { display: block; }
   .toc a { margin-block: .2rem; padding: .35rem .5rem; overflow-wrap: anywhere; }
   .inspector { inset-inline: auto 0; inset-block: var(--source-top, calc(var(--topbar-height) + .5rem)) auto; width: min(19rem, calc(100% - 3rem)); max-height: min(20rem, var(--source-height, 45dvh)); margin: 0; border-inline-end: 0; border-radius: 8px 0 0 8px; }
-  .diagram-viewport { overflow-x: auto; overscroll-behavior-x: contain; }
+  .diagram-viewport { overflow: auto; overscroll-behavior-x: contain; }
   .diagram-viewport:not(.fit-width) > .diagram-view { min-width: var(--graph-width, 100%); }
+  .diagram-viewport:not(.fit-width) > .diagram-view { height: max(var(--canvas-height, 0px), var(--graph-height, min(var(--diagram-height), 74svh))); }
 }
 
 @media (orientation: portrait) and (pointer: coarse) {
@@ -142,7 +144,7 @@ button.graph-node:is(:hover, :focus-visible, [aria-expanded="true"]) { border-co
     --content-width: min(var(--content-width-limit), calc(100% - var(--details-width) - var(--details-gap)));
   }
   main > h1, .doc-section > :where(h2, p, ul, ol, blockquote, pre), .diagram-reading { max-inline-size: var(--content-width); }
-  .diagram { width: min(var(--content-width), max(26rem, var(--graph-width, var(--content-width-limit)))); }
+  .diagram { width: var(--content-width); }
 }
 
 @media (min-width: 64rem) and (orientation: landscape) {

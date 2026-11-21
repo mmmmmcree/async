@@ -33,9 +33,9 @@ flowchart TB
 
 - [`AnyExecutableRef`](../../../include/async/core/executable/AnyExecutableRef.h)
 - [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
-- [`BasicDispatcher`](../../../include/async/core/dispatcher/BasicDispatcher.h)
+- [`BasicDispatcher`](../../../include/async/core/driver/dispatcher/BasicDispatcher.h)
 - [`BasicDriver`](../../../include/async/core/driver/BasicDriver.h)
-- [`BasicExecutor`](../../../include/async/core/executor/BasicExecutor.h)
+- [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
 - [`context_components_c`](../../../include/async/core/context/declarations/concepts.h)
 - [`Deque`](../../../include/async/core/queue/non_intrusive/spmc/Deque.h)
@@ -46,7 +46,7 @@ flowchart TB
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
 - [`producer_queue_c / consumer_queue_c`](../../../include/async/core/queue/declarations/concepts.h)
 - [`Queue`](../../../include/async/core/queue/intrusive/Queue.h)
-- [`request_dispatcher_c`](../../../include/async/core/dispatcher/declarations/concepts.h)
+- [`request_dispatcher_c`](../../../include/async/core/driver/dispatcher/declarations/concepts.h)
 - [`RoundRobin`](../../../include/async/core/policy/RoundRobin.h)
 - [`selection_policy_c / utils::NoSelectionPolicy`](../../../include/async/core/policy/declarations/concepts.h)
 - [`sink_c / rejecting_sink_c`](../../../include/async/core/sink/declarations/concepts.h)
@@ -62,7 +62,7 @@ flowchart TB
 
 Stream 可以组合 Queue 或其他 Stream，封装选择策略及 pending 等行为。Sink 封装接收、路由或终端处理，也可以继续包装其他 Sink。BasicDriver 负责一次 `pullOne → receive`，返回 `std::error_code`。空结果码表示已推进一步，`errc::no_work` 表示没有可处理的记录。服务和事件泵采用相同的结果码约定。Dispatcher 与 Executor 分别将结果码转换为 `DispatchReport` 和 `ExecutionReport`。
 
-`BasicContext<Components>` 通过一个组件集配置流水线、事件泵与线程句柄。`context_components_c<Components>` 检查 `event_pump_t`、`thread_handle_t` 的协议和构造要求，以及组件工厂组合后的构造接口、记录类型一致性、队列并发能力、Stream 重试与清理能力、Sink 和执行阶段的报告协议。Notifier 从配置的事件泵推导，并用于检查实际组合；默认组件与 BasicContext 放在同一头文件中。
+`BasicContext<Components>` 的组件集配置事件泵、线程句柄、记录、队列、Sink、Dispatcher 和 Executor。Context 内部装配请求流、执行流、优先级流、目标路由和分发执行流程。`context_components_c<Components>` 检查可替换组件的协议、构造方式及其与实际装配类型的兼容性。Notifier 从配置的事件泵推导。默认组件与 `BasicContext` 放在同一头文件中。
 
 `utils::NoSelectionPolicy` 让 `selected` 保留候选顺序，优先级流可用它实现按档位顺序取任务。默认 Context 使用 `WeightedPriority<4, 2, 1>`，权重决定各档被优先尝试的次数，每次仍会遍历其余候选。权重数量与候选数量不匹配时使用普通轮转。
 
@@ -94,8 +94,8 @@ flowchart TB
 <summary>关联源码</summary>
 
 - [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
-- [`BasicDispatcher`](../../../include/async/core/dispatcher/BasicDispatcher.h)
-- [`BasicExecutor`](../../../include/async/core/executor/BasicExecutor.h)
+- [`BasicDispatcher`](../../../include/async/core/driver/dispatcher/BasicDispatcher.h)
+- [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
 - [`DispatchRequestStream`](../../../include/async/core/context/details/DispatchRequestStream.h)
 - [`drainable_stream_c`](../../../include/async/core/stream/declarations/concepts.h)
@@ -141,8 +141,8 @@ flowchart TB
 
 - [`AnyServiceRef`](../../../include/async/core/service/AnyServiceRef.h)
 - [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
-- [`BasicDispatcher`](../../../include/async/core/dispatcher/BasicDispatcher.h)
-- [`BasicExecutor`](../../../include/async/core/executor/BasicExecutor.h)
+- [`BasicDispatcher`](../../../include/async/core/driver/dispatcher/BasicDispatcher.h)
+- [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
 - [`ContextCoordinator / ExecutionGuard`](../../../include/async/core/context/details/ContextCoordinator.h)
 - [`DispatchingExecutor`](../../../include/async/core/context/details/DispatchingExecutor.h)
@@ -256,9 +256,9 @@ flowchart TB
 <summary>关联源码</summary>
 
 - [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
-- [`BasicDispatcher`](../../../include/async/core/dispatcher/BasicDispatcher.h)
+- [`BasicDispatcher`](../../../include/async/core/driver/dispatcher/BasicDispatcher.h)
 - [`BasicDriver`](../../../include/async/core/driver/BasicDriver.h)
-- [`BasicExecutor`](../../../include/async/core/executor/BasicExecutor.h)
+- [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
 - [`CompletionTracker`](../../../include/async/core/context/details/ContextTracking.h)
 - [`ContextResources`](../../../include/async/core/context/details/ContextResources.h)

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <async/core/declarations/concepts.h>
-#include <async/core/executor/declarations/structs.h>
+#include <async/core/driver/executor/declarations/structs.h>
 #include <async/core/scheduling/declarations/enums.h>
 #include <async/protocol.h>
 

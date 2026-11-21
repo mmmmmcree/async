@@ -33,9 +33,9 @@ flowchart TB
 
 - [`AnyExecutableRef`](../../../include/async/core/executable/AnyExecutableRef.h)
 - [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
-- [`BasicDispatcher`](../../../include/async/core/dispatcher/BasicDispatcher.h)
+- [`BasicDispatcher`](../../../include/async/core/driver/dispatcher/BasicDispatcher.h)
 - [`BasicDriver`](../../../include/async/core/driver/BasicDriver.h)
-- [`BasicExecutor`](../../../include/async/core/executor/BasicExecutor.h)
+- [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
 - [`context_components_c`](../../../include/async/core/context/declarations/concepts.h)
 - [`Deque`](../../../include/async/core/queue/non_intrusive/spmc/Deque.h)
@@ -46,7 +46,7 @@ flowchart TB
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
 - [`producer_queue_c / consumer_queue_c`](../../../include/async/core/queue/declarations/concepts.h)
 - [`Queue`](../../../include/async/core/queue/intrusive/Queue.h)
-- [`request_dispatcher_c`](../../../include/async/core/dispatcher/declarations/concepts.h)
+- [`request_dispatcher_c`](../../../include/async/core/driver/dispatcher/declarations/concepts.h)
 - [`RoundRobin`](../../../include/async/core/policy/RoundRobin.h)
 - [`selection_policy_c / utils::NoSelectionPolicy`](../../../include/async/core/policy/declarations/concepts.h)
 - [`sink_c / rejecting_sink_c`](../../../include/async/core/sink/declarations/concepts.h)
@@ -62,7 +62,7 @@ flowchart TB
 
 A Stream composes queues or other streams and encapsulates selection and behaviors such as retaining a pending record. A Sink handles reception, routing, or terminal processing and can wrap another sink. `BasicDriver` performs one `pullOne → receive` step and returns `std::error_code`. An empty code means the step made progress. `errc::no_work` means no record was available. Services and event pumps use the same result convention. The dispatcher and executor convert codes into `DispatchReport` and `ExecutionReport`, respectively.
 
-`BasicContext<Components>` configures the pipeline, event pump, and thread handles through one component set. `context_components_c<Components>` checks the protocols and construction requirements for `event_pump_t` and `thread_handle_t`. It also checks the assembled component factories for compatible constructors and record types, queue concurrency capabilities, stream retry and drain capabilities, and sink and execution report protocols. The notifier is derived from the configured event pump and participates in the checks. The default component set is defined in the `BasicContext` header.
+`BasicContext<Components>` configures the event pump, thread handles, records, queues, sinks, dispatcher, and executor. Context assembles its request, execution, and priority streams, target routing, and dispatch and execution sequence internally. `context_components_c<Components>` checks the replaceable components' protocols, constructors, and compatibility with the assembled types. The notifier comes from the configured event pump. The `BasicContext` header also defines the default component set.
 
 `utils::NoSelectionPolicy` lets `selected` preserve candidate order, so a priority stream can take work in priority-band order. The default Context uses `WeightedPriority<4, 2, 1>`. The weights determine how often each band is tried first, and each attempt still checks the other candidates. When the weight count and candidate count differ, selection falls back to round-robin.
 
@@ -94,8 +94,8 @@ flowchart TB
 <summary>Related source</summary>
 
 - [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
-- [`BasicDispatcher`](../../../include/async/core/dispatcher/BasicDispatcher.h)
-- [`BasicExecutor`](../../../include/async/core/executor/BasicExecutor.h)
+- [`BasicDispatcher`](../../../include/async/core/driver/dispatcher/BasicDispatcher.h)
+- [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
 - [`DispatchRequestStream`](../../../include/async/core/context/details/DispatchRequestStream.h)
 - [`drainable_stream_c`](../../../include/async/core/stream/declarations/concepts.h)
@@ -141,8 +141,8 @@ flowchart TB
 
 - [`AnyServiceRef`](../../../include/async/core/service/AnyServiceRef.h)
 - [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
-- [`BasicDispatcher`](../../../include/async/core/dispatcher/BasicDispatcher.h)
-- [`BasicExecutor`](../../../include/async/core/executor/BasicExecutor.h)
+- [`BasicDispatcher`](../../../include/async/core/driver/dispatcher/BasicDispatcher.h)
+- [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
 - [`ContextCoordinator / ExecutionGuard`](../../../include/async/core/context/details/ContextCoordinator.h)
 - [`DispatchingExecutor`](../../../include/async/core/context/details/DispatchingExecutor.h)
@@ -256,9 +256,9 @@ flowchart TB
 <summary>Related source</summary>
 
 - [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
-- [`BasicDispatcher`](../../../include/async/core/dispatcher/BasicDispatcher.h)
+- [`BasicDispatcher`](../../../include/async/core/driver/dispatcher/BasicDispatcher.h)
 - [`BasicDriver`](../../../include/async/core/driver/BasicDriver.h)
-- [`BasicExecutor`](../../../include/async/core/executor/BasicExecutor.h)
+- [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
 - [`CompletionTracker`](../../../include/async/core/context/details/ContextTracking.h)
 - [`ContextResources`](../../../include/async/core/context/details/ContextResources.h)

@@ -1,7 +1,7 @@
 #pragma once
 
-#include <async/core/dispatcher/declarations/concepts.h>
-#include <async/core/executor/declarations/structs.h>
+#include <async/core/driver/dispatcher/declarations/concepts.h>
+#include <async/core/driver/executor/declarations/structs.h>
 #include <async/core/policy/utils/selected.h>
 #include <async/core/scheduling/declarations/concepts.h>
 

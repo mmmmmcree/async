@@ -2,7 +2,7 @@
 
 #include <async/config/macros.h>
 #include <async/core/driver/BasicDriver.h>
-#include <async/core/dispatcher/declarations/structs.h>
+#include <async/core/driver/dispatcher/declarations/structs.h>
 
 #include <atomic>
 

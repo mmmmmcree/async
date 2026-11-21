@@ -8,10 +8,6 @@
 #include <async/core/context/details/ContextResources.h>
 #include <async/core/context/details/ContextCoordinator.h>
 #include <async/core/context/details/DispatchingExecutor.h>
-#include <async/core/context/details/DispatchRequestSink.h>
-#include <async/core/context/details/DispatchRequestStream.h>
-#include <async/core/context/details/PriorityStream.h>
-#include <async/core/context/details/WorkStealingStream.h>
 #include <async/core/details/ResourceObject.h>
 #include <async/core/notify/declarations/concepts.h>
 #include <async/core/notify/EventPumpSignal.h>
@@ -22,13 +18,12 @@
 #include <async/core/executable/AnyExecutableRef.h>
 #include <async/core/scheduling/SchedulingRecord.h>
 #include <async/core/queue/intrusive/mpmc/Queue.h>
-#include <async/core/dispatcher/BasicDispatcher.h>
-#include <async/core/executor/BasicExecutor.h>
+#include <async/core/driver/dispatcher/BasicDispatcher.h>
+#include <async/core/driver/executor/BasicExecutor.h>
 #include <async/core/sink/SubmissionSink.h>
 #include <async/core/sink/ExecuteExecutableSink.h>
 #include <async/core/sink/CancelExecutableSink.h>
 #include <async/core/policy/RoundRobin.h>
-#include <async/core/policy/WeightedPriority.h>
 
 #include <atomic>
 #include <cassert>
@@ -46,22 +41,12 @@ struct DefaultContextComponents
     using record_t = SchedulingRecord<executable_t>;
     using submission_queue_t = queue::intrusive::mpmc::Queue<record_t>;
     using execution_queue_t = queue::intrusive::mpmc::Queue<record_t>;
-    template <typename Dispatcher, typename Executor>
-    using dispatching_executor_t = details::DispatchingExecutor<Dispatcher, Executor, policy::RoundRobin>;
     template <typename Queue, typename Notifier>
     using submission_sink_t = SubmissionSink<Queue, Notifier>;
-    template <typename Target>
-    using dispatch_sink_t = details::DispatchRequestSink<Target, policy::RoundRobin>;
     template <typename Record>
     using execute_sink_t = ExecuteExecutableSink<Record>;
     template <typename Record>
     using cancel_sink_t = CancelExecutableSink<Record>;
-    template <typename Queue>
-    using request_stream_t = details::DispatchRequestStream<Queue, policy::RoundRobin, policy::RoundRobin>;
-    template <typename Queue>
-    using execution_stream_t = details::WorkStealingStream<Queue, policy::RoundRobin>;
-    template <typename Stream>
-    using priority_stream_t = details::PriorityStream<Stream, policy::WeightedPriority<4, 2, 1>>;
     template <typename Stream, typename Sink>
     using dispatcher_t = BasicDispatcher<Stream, Sink>;
     template <typename Stream, typename Sink>
@@ -80,7 +65,7 @@ class BasicContext
     using Notifier = notify::SignalNotifier<Signal>;
     using Coordinator = details::ContextCoordinator<Signal>;
     using Resources = details::ContextResources<Components, Coordinator, Notifier>;
-    using Executor = typename Components::template dispatching_executor_t<typename Resources::dispatcher_t, typename Resources::execution_t>;
+    using Executor = details::DispatchingExecutor<typename Resources::dispatcher_t, typename Resources::execution_t, policy::RoundRobin>;
     using Pool = WorkerPool<Executor, Coordinator, ThreadHandle>;
     using SharedSubmissionPort = SubmissionPort<typename Resources::admission_t>;
     using LocalSubmissionPort = SubmissionPort<typename Resources::admission_t, true>;

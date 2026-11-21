@@ -21,11 +21,11 @@ class ContextResources
     using ExecutionQueue = typename Components::execution_queue_t;
     using Submission = typename Components::template submission_sink_t<SubmissionQueue, Notifier>;
     using ExecutionTarget = typename Components::template submission_sink_t<ExecutionQueue, Notifier>;
-    using DispatchSink = typename Components::template dispatch_sink_t<ExecutionTarget>;
-    using RequestBand = typename Components::template request_stream_t<SubmissionQueue>;
-    using RequestStream = typename Components::template priority_stream_t<RequestBand>;
-    using ExecutionBand = typename Components::template execution_stream_t<ExecutionQueue>;
-    using ExecutionStream = typename Components::template priority_stream_t<ExecutionBand>;
+    using DispatchSink = ContextDispatchSink<ExecutionTarget>;
+    using RequestBand = ContextRequestBand<SubmissionQueue>;
+    using RequestStream = ContextPriorityStream<RequestBand>;
+    using ExecutionBand = ContextExecutionBand<ExecutionQueue>;
+    using ExecutionStream = ContextPriorityStream<ExecutionBand>;
     using Execute = typename Components::template execute_sink_t<Record>;
     using Cancel = typename Components::template cancel_sink_t<Record>;
     using Completion = CompletionTracker<Execute, Coordinator>;

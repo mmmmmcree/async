@@ -13,6 +13,7 @@
 namespace lcf::async::details {
 
 template <consumer_queue_c Queue, typename InputSelectionPolicy, typename RequestSelectionPolicy>
+requires linked_node_c<typename Queue::value_t>
 class DispatchRequestStream
 {
     enum class Source { eIncoming, ePending };

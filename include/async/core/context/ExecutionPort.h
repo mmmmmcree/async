@@ -1,7 +1,7 @@
 #pragma once
 
 #include <async/config/macros.h>
-#include <async/core/executor/declarations/structs.h>
+#include <async/core/driver/executor/declarations/structs.h>
 
 #include <stop_token>
 
