@@ -1,12 +1,12 @@
 #pragma once
 
 #include <async/config/macros.h>
+#include <async/core/declarations/structs.h>
 #include <async/core/service/AnyServiceRef.h>
 #include <async/core/service/declarations/enums.h>
 #include <async/core/notify/declarations/concepts.h>
 #include <async/core/details/containers/FixedCapacityList.h>
 #include <async/core/details/containers/IndexedHeap.h>
-#include <async/core/details/StorageLayout.h>
 #include <async/core/queue/intrusive/Queue.h>
 #include <async/core/error.h>
 
@@ -59,20 +59,10 @@ class ServiceHost
     using Entries = details::FixedCapacityList<Entry>;
     using Timers = details::IndexedHeap<Entry, WakeEarlier, HeapPosition>;
     using ReadyQueue = queue::intrusive::Queue<Entry>;
-    template <typename Storage>
-    static void reserve_storage(std::size_t capacity, Storage & storage, Entries & entries, Timers & timers)
-    {
-        storage.reserve(entries, capacity);
-        storage.reserve(timers, capacity);
-    }
 public:
-    static std::expected<StorageRequirements, std::error_code> get_storage_requirements(std::size_t capacity) noexcept
+    static constexpr StorageRequirements get_storage_requirements(std::size_t capacity) noexcept
     {
-        Entries entries;
-        Timers timers;
-        details::StorageLayout layout;
-        reserve_storage(capacity, layout, entries, timers);
-        return layout.getSize();
+        return StorageRequirements::for_type<Entry>(capacity) + StorageRequirements::for_type<typename Timers::value_type>(capacity);
     }
 public:
     ~ServiceHost() noexcept = default;
@@ -87,12 +77,9 @@ public:
     {
         const std::lock_guard lock {m_mutex};
         if (m_lifecycle_flags & LifecycleFlags::eCreated) { return std::make_error_code(std::errc::operation_in_progress); }
-        if (const auto requirements = get_storage_requirements(capacity); not requirements) { return requirements.error(); }
         try {
-            Entries entries;
-            Timers timers;
-            details::StorageAllocator storage {resource};
-            reserve_storage(capacity, storage, entries, timers);
+            Entries entries {capacity, {&resource}};
+            Timers timers {capacity, {&resource}};
             m_entries = std::move(entries);
             m_timers = std::move(timers);
         } catch (const std::bad_alloc &) { return std::make_error_code(std::errc::not_enough_memory); }

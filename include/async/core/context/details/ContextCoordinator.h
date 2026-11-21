@@ -1,7 +1,7 @@
 #pragma once
 
 #include <async/core/notify/declarations/concepts.h>
-#include <async/core/details/ActivityGate.h>
+#include <async/core/context/details/ActivityGate.h>
 
 #include <atomic>
 #include <cstdint>

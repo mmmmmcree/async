@@ -9,7 +9,8 @@
 #include <async/core/context/details/ContextCoordinator.h>
 #include <async/core/context/details/DispatchingExecutor.h>
 #include <async/core/context/details/WorkerPool.h>
-#include <async/core/details/ResourceObject.h>
+#include <async/core/declarations/structs.h>
+#include <async/core/context/details/ResourceObject.h>
 #include <async/core/notify/declarations/concepts.h>
 #include <async/core/notify/EventPumpSignal.h>
 #include <async/core/notify/SemaphoreEvent.h>
@@ -73,25 +74,15 @@ class BasicContext
     using LocalPort = ExecutionPort<Self, false>;
     enum class RunState { eNotStarted, eRunning, eFinished };
 public:
-    static std::expected<ContextStorageRequirements, std::error_code> get_storage_requirements(const ContextInfo & info) noexcept
+    static ContextStorageRequirements get_storage_requirements(const ContextInfo & info) noexcept
     {
-        details::StorageLayout runtime_storage_layout, workers_storage_layout;
-        Resources resources;
-        runtime_storage_layout.template append<Resources>();
-        resources.prepareStorage(info, runtime_storage_layout);
-        runtime_storage_layout.template append<Executor>();
-        runtime_storage_layout.template append<Priority>(info.getPortPriorities().size());
-        const auto service_size = ServiceHost<EventPump>::get_storage_requirements(info.getServiceCapacity());
-        if (service_size) { runtime_storage_layout.append(*service_size); }
-        Pool pool;
-        pool.prepareStorage(info.getWorkerCount(), workers_storage_layout);
-        const auto runtime_size = runtime_storage_layout.getSize();
-        const auto worker_size = workers_storage_layout.getSize();
-        if (not service_size) { return std::unexpected {service_size.error()}; }
-        if (not runtime_size) { return std::unexpected {runtime_size.error()}; }
-        if (not worker_size) { return std::unexpected {worker_size.error()}; }
-        return ContextStorageRequirements {runtime_size->m_size_in_bytes, runtime_size->m_alignment,
-            worker_size->m_size_in_bytes, worker_size->m_alignment};
+        const auto [runtime_size, runtime_alignment] = StorageRequirements::for_type<Resources>()
+            + Resources::get_storage_requirements(info)
+            + StorageRequirements::for_type<Executor>()
+            + StorageRequirements::for_type<Priority>(info.getPortPriorities().size())
+            + ServiceHost<EventPump>::get_storage_requirements(info.getServiceCapacity());
+        const auto [worker_size, worker_alignment] = Pool::get_storage_requirements(info.getWorkerCount());
+        return {runtime_size, runtime_alignment, worker_size, worker_alignment};
     }
 public:
     ~BasicContext() noexcept
@@ -300,9 +291,7 @@ using Context = BasicContext<>;
 template <typename ContextType = Context>
 ContextStorageRequirements ContextInfo::getStorageRequirements() const noexcept
 {
-    const auto requirements = ContextType::get_storage_requirements(*this);
-    if (not requirements) { std::terminate(); }
-    return *requirements;
+    return ContextType::get_storage_requirements(*this);
 }
 
 } // namespace lcf::async
