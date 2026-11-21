@@ -44,7 +44,6 @@
 #include <async/core/driver/BasicDriver.h>
 #include <async/core/worker/declarations/concepts.h>
 #include <async/core/worker/BasicWorker.h>
-#include <async/core/worker/WorkerPool.h>
 #include <async/core/worker/thread/NullThreadHandle.h>
 #include <async/core/worker/thread/ThreadLauncher.h>
 #include <async/core/worker/thread/declarations/aliases.h>

@@ -8,13 +8,13 @@
 #include <async/core/context/details/ContextResources.h>
 #include <async/core/context/details/ContextCoordinator.h>
 #include <async/core/context/details/DispatchingExecutor.h>
+#include <async/core/context/details/WorkerPool.h>
 #include <async/core/details/ResourceObject.h>
 #include <async/core/notify/declarations/concepts.h>
 #include <async/core/notify/EventPumpSignal.h>
 #include <async/core/notify/SemaphoreEvent.h>
 #include <async/core/notify/SignalNotifier.h>
 #include <async/core/service/ServiceHost.h>
-#include <async/core/worker/WorkerPool.h>
 #include <async/core/executable/AnyExecutableRef.h>
 #include <async/core/scheduling/SchedulingRecord.h>
 #include <async/core/queue/intrusive/mpmc/Queue.h>
@@ -66,7 +66,7 @@ class BasicContext
     using Coordinator = details::ContextCoordinator<Signal>;
     using Resources = details::ContextResources<Components, Coordinator, Notifier>;
     using Executor = details::DispatchingExecutor<typename Resources::dispatcher_t, typename Resources::execution_t, policy::RoundRobin>;
-    using Pool = WorkerPool<Executor, Coordinator, ThreadHandle>;
+    using Pool = details::WorkerPool<Executor, Coordinator, ThreadHandle>;
     using SharedSubmissionPort = SubmissionPort<typename Resources::admission_t>;
     using LocalSubmissionPort = SubmissionPort<typename Resources::admission_t, true>;
     using OwnerPort = ExecutionPort<Self, true>;

@@ -1,17 +1,15 @@
 #pragma once
 
-#include <async/config/macros.h>
-#include <async/core/worker/BasicWorker.h>
 #include <async/core/details/containers/FixedCapacityList.h>
+#include <async/core/worker/BasicWorker.h>
 
-LCF_ASYNC_EXPORT
-namespace lcf::async {
+namespace lcf::async::details {
 
 template <work_executor_c Executor, worker_coordinator_c Coordinator, join_handle_c ThreadHandle>
 class WorkerPool
 {
     using Worker = BasicWorker<Executor, Coordinator, ThreadHandle>;
-    using WorkerList = details::FixedCapacityList<Worker>;
+    using WorkerList = FixedCapacityList<Worker>;
 public:
     ~WorkerPool() noexcept { this->join(); }
     WorkerPool() noexcept = default;
@@ -45,4 +43,4 @@ private:
     WorkerList m_workers;
 };
 
-} // namespace lcf::async
+} // namespace lcf::async::details
