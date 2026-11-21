@@ -7,6 +7,8 @@
 #include <async/core/context/SubmissionPort.h>
 #include <async/core/context/details/ContextResources.h>
 #include <async/core/context/details/ContextCoordinator.h>
+#include <async/core/context/details/DispatchingExecutor.h>
+#include <async/core/context/details/DispatchRequestSink.h>
 #include <async/core/details/ResourceObject.h>
 #include <async/core/notify/declarations/concepts.h>
 #include <async/core/notify/EventPumpSignal.h>
@@ -18,9 +20,7 @@
 #include <async/core/scheduling/SchedulingRecord.h>
 #include <async/core/queue/intrusive/mpmc/Queue.h>
 #include <async/core/dispatcher/BasicDispatcher.h>
-#include <async/core/dispatcher/DispatchRequestSink.h>
 #include <async/core/executor/BasicExecutor.h>
-#include <async/core/executor/DispatchingExecutor.h>
 #include <async/core/stream/DispatchRequestStream.h>
 #include <async/core/stream/WorkStealingStream.h>
 #include <async/core/stream/PriorityStream.h>
@@ -47,11 +47,11 @@ struct DefaultContextComponents
     using submission_queue_t = queue::intrusive::mpmc::Queue<record_t>;
     using execution_queue_t = queue::intrusive::mpmc::Queue<record_t>;
     template <typename Dispatcher, typename Executor>
-    using dispatching_executor_t = DispatchingExecutor<Dispatcher, Executor, policy::RoundRobin>;
+    using dispatching_executor_t = details::DispatchingExecutor<Dispatcher, Executor, policy::RoundRobin>;
     template <typename Queue, typename Notifier>
     using submission_sink_t = SubmissionSink<Queue, Notifier>;
     template <typename Target>
-    using dispatch_sink_t = DispatchRequestSink<Target, policy::RoundRobin>;
+    using dispatch_sink_t = details::DispatchRequestSink<Target, policy::RoundRobin>;
     template <typename Record>
     using execute_sink_t = ExecuteExecutableSink<Record>;
     template <typename Record>

@@ -39,7 +39,7 @@ flowchart TB
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
 - [`context_components_c`](../../../include/async/core/context/declarations/concepts.h)
 - [`Deque`](../../../include/async/core/queue/non_intrusive/spmc/Deque.h)
-- [`DispatchRequestSink`](../../../include/async/core/dispatcher/DispatchRequestSink.h)
+- [`DispatchRequestSink`](../../../include/async/core/context/details/DispatchRequestSink.h)
 - [`DispatchRequestStream`](../../../include/async/core/stream/DispatchRequestStream.h)
 - [`driver_c`](../../../include/async/core/driver/declarations/concepts.h)
 - [`executable_c / cancellable_executable_c`](../../../include/async/core/executable/declarations/concepts.h)
@@ -145,7 +145,7 @@ flowchart TB
 - [`BasicExecutor`](../../../include/async/core/executor/BasicExecutor.h)
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
 - [`ContextCoordinator / ExecutionGuard`](../../../include/async/core/context/details/ContextCoordinator.h)
-- [`DispatchingExecutor`](../../../include/async/core/executor/DispatchingExecutor.h)
+- [`DispatchingExecutor`](../../../include/async/core/context/details/DispatchingExecutor.h)
 - [`ExecutionPort`](../../../include/async/core/context/ExecutionPort.h)
 - [`notify::event_pump_c`](../../../include/async/core/notify/declarations/concepts.h)
 - [`notify::EventPumpSignal`](../../../include/async/core/notify/EventPumpSignal.h)
@@ -163,7 +163,7 @@ flowchart TB
 </details>
 <!-- /docs-builder:refs -->
 
-`getExecutionPort(token)` executes only the port's local queues and bypasses `DispatchingExecutor`. `DispatchingExecutor` combines dispatch and execution and communicates results through reports. Worker and Context collect error codes in the coordinator. `worker_coordinator_c` belongs to the worker module. `ContextCoordinator` lives in `context/details`.
+`getExecutionPort(token)` executes only the port's local queues. Context's `DispatchingExecutor` combines dispatch and execution and communicates results through reports. Context's `DispatchRequestSink` uses the scheduler index to route requests to a local target or the shared queues. Worker and Context collect error codes in the coordinator. `worker_coordinator_c` belongs to the worker module. `ContextCoordinator` lives in `context/details`.
 
 `ExecutionPort` owns its wait and wake loop. `BasicContext` exposes separate internal interfaces for driver-thread execution and local execution. `run()`, `shutdown()`, and cleanup after service startup fails share the shutdown driver loop. Context records graceful shutdown requests, while the coordinator's execution gate controls fast stop. An empty `ec` does not trigger a stop.
 
@@ -262,7 +262,7 @@ flowchart TB
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
 - [`CompletionTracker`](../../../include/async/core/context/details/ContextTracking.h)
 - [`ContextResources`](../../../include/async/core/context/details/ContextResources.h)
-- [`DispatchRequestSink`](../../../include/async/core/dispatcher/DispatchRequestSink.h)
+- [`DispatchRequestSink`](../../../include/async/core/context/details/DispatchRequestSink.h)
 - [`DispatchRequestStream`](../../../include/async/core/stream/DispatchRequestStream.h)
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
 - [`ExecutionPort`](../../../include/async/core/context/ExecutionPort.h)
@@ -314,7 +314,7 @@ flowchart TB
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
 - [`CompletionTracker`](../../../include/async/core/context/details/ContextTracking.h)
 - [`ContextCoordinator / ExecutionGuard`](../../../include/async/core/context/details/ContextCoordinator.h)
-- [`DispatchingExecutor`](../../../include/async/core/executor/DispatchingExecutor.h)
+- [`DispatchingExecutor`](../../../include/async/core/context/details/DispatchingExecutor.h)
 - [`notify::event_pump_c`](../../../include/async/core/notify/declarations/concepts.h)
 - [`service_c`](../../../include/async/core/service/declarations/concepts.h)
 - [`ServiceHandle`](../../../include/async/core/service/ServiceHandle.h)

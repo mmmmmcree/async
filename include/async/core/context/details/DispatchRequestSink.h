@@ -1,16 +1,13 @@
 #pragma once
 
 #include <async/core/sink/declarations/concepts.h>
-#include <async/core/scheduling/declarations/enums.h>
 #include <async/core/policy/declarations/concepts.h>
 #include <async/core/policy/utils/selected.h>
 
-#include <ranges>
 #include <span>
 #include <utility>
 
-LCF_ASYNC_EXPORT
-namespace lcf::async {
+namespace lcf::async::details {
 
 template <rejecting_sink_c Target, typename SelectionPolicy>
 requires selection_policy_c<SelectionPolicy, std::span<Target>>
@@ -45,4 +42,4 @@ private:
     SelectionPolicy m_policy;
 };
 
-} // namespace lcf::async
+} // namespace lcf::async::details

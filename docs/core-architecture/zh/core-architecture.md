@@ -39,7 +39,7 @@ flowchart TB
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
 - [`context_components_c`](../../../include/async/core/context/declarations/concepts.h)
 - [`Deque`](../../../include/async/core/queue/non_intrusive/spmc/Deque.h)
-- [`DispatchRequestSink`](../../../include/async/core/dispatcher/DispatchRequestSink.h)
+- [`DispatchRequestSink`](../../../include/async/core/context/details/DispatchRequestSink.h)
 - [`DispatchRequestStream`](../../../include/async/core/stream/DispatchRequestStream.h)
 - [`driver_c`](../../../include/async/core/driver/declarations/concepts.h)
 - [`executable_c / cancellable_executable_c`](../../../include/async/core/executable/declarations/concepts.h)
@@ -145,7 +145,7 @@ flowchart TB
 - [`BasicExecutor`](../../../include/async/core/executor/BasicExecutor.h)
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
 - [`ContextCoordinator / ExecutionGuard`](../../../include/async/core/context/details/ContextCoordinator.h)
-- [`DispatchingExecutor`](../../../include/async/core/executor/DispatchingExecutor.h)
+- [`DispatchingExecutor`](../../../include/async/core/context/details/DispatchingExecutor.h)
 - [`ExecutionPort`](../../../include/async/core/context/ExecutionPort.h)
 - [`notify::event_pump_c`](../../../include/async/core/notify/declarations/concepts.h)
 - [`notify::EventPumpSignal`](../../../include/async/core/notify/EventPumpSignal.h)
@@ -163,7 +163,7 @@ flowchart TB
 </details>
 <!-- /docs-builder:refs -->
 
-`getExecutionPort(token)` 只执行该 port 的 local 队列，不经过 `DispatchingExecutor`。后者仅组合 dispatch 与 execute，并通过报告传递结果；Worker 和 Context 负责向 Coordinator 汇总错误码。`worker_coordinator_c` 位于 worker 模块，具体的 `ContextCoordinator` 留在 context/details。
+`getExecutionPort(token)` 只执行该 port 的 local 队列。Context 的 `DispatchingExecutor` 组合 dispatch 与 execute，并通过报告传递结果。Context 的 `DispatchRequestSink` 按 scheduler 索引将请求送到 local 目标或 shared 队列。Worker 和 Context 负责向 Coordinator 汇总错误码。`worker_coordinator_c` 位于 worker 模块，具体的 `ContextCoordinator` 留在 context/details。
 
 ExecutionPort 负责等待与唤醒循环；BasicContext 分别提供驱动线程执行与 local 执行的内部接口。`run()`、`shutdown()` 和服务启用失败后的清理共用关闭驱动循环。Context 只记录优雅关闭请求，快速停止以 Coordinator 的执行 gate 为准；空 `ec` 不触发停止。
 
@@ -262,7 +262,7 @@ flowchart TB
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
 - [`CompletionTracker`](../../../include/async/core/context/details/ContextTracking.h)
 - [`ContextResources`](../../../include/async/core/context/details/ContextResources.h)
-- [`DispatchRequestSink`](../../../include/async/core/dispatcher/DispatchRequestSink.h)
+- [`DispatchRequestSink`](../../../include/async/core/context/details/DispatchRequestSink.h)
 - [`DispatchRequestStream`](../../../include/async/core/stream/DispatchRequestStream.h)
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
 - [`ExecutionPort`](../../../include/async/core/context/ExecutionPort.h)
@@ -314,7 +314,7 @@ flowchart TB
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
 - [`CompletionTracker`](../../../include/async/core/context/details/ContextTracking.h)
 - [`ContextCoordinator / ExecutionGuard`](../../../include/async/core/context/details/ContextCoordinator.h)
-- [`DispatchingExecutor`](../../../include/async/core/executor/DispatchingExecutor.h)
+- [`DispatchingExecutor`](../../../include/async/core/context/details/DispatchingExecutor.h)
 - [`notify::event_pump_c`](../../../include/async/core/notify/declarations/concepts.h)
 - [`service_c`](../../../include/async/core/service/declarations/concepts.h)
 - [`ServiceHandle`](../../../include/async/core/service/ServiceHandle.h)
