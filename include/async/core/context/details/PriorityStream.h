@@ -1,19 +1,16 @@
 #pragma once
 
-#include <async/core/policy/declarations/concepts.h>
-#include <async/core/scheduling/declarations/enums.h>
-#include <async/core/stream/SelectedStream.h>
+#include <async/core/policy/utils/selected.h>
 #include <async/core/stream/declarations/concepts.h>
 #include <async/core/stream/utils/pull_any.h>
 #include <async/core/stream/utils/pull_one.h>
-#include <async/core/stream/utils/pull_all.h>
 
+#include <algorithm>
 #include <span>
 #include <type_traits>
 #include <utility>
 
-LCF_ASYNC_EXPORT
-namespace lcf::async {
+namespace lcf::async::details {
 
 template <stream_c Stream, typename SelectionPolicy>
 requires selection_policy_c<SelectionPolicy, std::span<Stream>>
@@ -25,16 +22,21 @@ public:
     ~PriorityStream() noexcept = default;
     PriorityStream() = delete;
     explicit PriorityStream(std::span<Stream> priorities, SelectionPolicy policy = {}) :
-        m_priorities(priorities), m_selected(priorities, std::move(policy)) {}
+        m_priorities(priorities), m_policy(std::move(policy)) {}
     PriorityStream(const PriorityStream &) = default;
     PriorityStream(PriorityStream &&) = default;
     PriorityStream & operator=(const PriorityStream &) = default;
     PriorityStream & operator=(PriorityStream &&) = default;
 public:
-    value_t * pullOne() noexcept { return utils::pull_one(m_selected); }
+    value_t * pullOne() noexcept { return utils::pull_one(m_priorities | utils::selected(m_policy)); }
     value_t * pullAny() noexcept requires drainable_stream_c<Stream> { return utils::pull_any(m_priorities); }
-    auto pullAll() noexcept requires drainable_stream_c<Stream> { return utils::pull_all(*this); }
-    bool isEmpty() const noexcept { return m_selected.isEmpty(); }
+    bool isEmpty() const noexcept
+    {
+        return std::ranges::all_of(m_priorities, [](const Stream & stream) {
+            if constexpr (std::is_pointer_v<Stream>) { return stream->isEmpty(); }
+            else { return stream.isEmpty(); }
+        });
+    }
     void requeue(value_t & record) noexcept requires retry_stream_c<Stream>
     {
         auto & stream = m_priorities[static_cast<std::size_t>(record.getPriority())];
@@ -43,7 +45,7 @@ public:
     }
 private:
     std::span<Stream> m_priorities;
-    SelectedStream<Stream, SelectionPolicy> m_selected;
+    SelectionPolicy m_policy;
 };
 
-} // namespace lcf::async
+} // namespace lcf::async::details

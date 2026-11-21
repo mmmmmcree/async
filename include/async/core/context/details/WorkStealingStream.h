@@ -10,8 +10,7 @@
 #include <span>
 #include <utility>
 
-LCF_ASYNC_EXPORT
-namespace lcf::async {
+namespace lcf::async::details {
 
 template <consumer_queue_c Queue, typename StealSelectionPolicy>
 requires Queue::k_supports_multiple_consumers
@@ -24,7 +23,7 @@ public:
     ~WorkStealingStream() noexcept = default;
     WorkStealingStream() = delete;
     WorkStealingStream(QueueSpan queues, std::uint64_t local_index, StealSelectionPolicy selection_policy = {}) noexcept(
-        details::all_nothrow_move_constructible_c<StealSelectionPolicy>) :
+        all_nothrow_move_constructible_c<StealSelectionPolicy>) :
         m_queues(queues), m_local_index(local_index), m_selection_policy(std::move(selection_policy)) {}
     WorkStealingStream(const WorkStealingStream &) = default;
     WorkStealingStream(WorkStealingStream &&) = default;
@@ -43,4 +42,4 @@ private:
     StealSelectionPolicy m_selection_policy;
 };
 
-} // namespace lcf::async
+} // namespace lcf::async::details

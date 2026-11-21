@@ -40,7 +40,7 @@ flowchart TB
 - [`context_components_c`](../../../include/async/core/context/declarations/concepts.h)
 - [`Deque`](../../../include/async/core/queue/non_intrusive/spmc/Deque.h)
 - [`DispatchRequestSink`](../../../include/async/core/context/details/DispatchRequestSink.h)
-- [`DispatchRequestStream`](../../../include/async/core/stream/DispatchRequestStream.h)
+- [`DispatchRequestStream`](../../../include/async/core/context/details/DispatchRequestStream.h)
 - [`driver_c`](../../../include/async/core/driver/declarations/concepts.h)
 - [`executable_c / cancellable_executable_c`](../../../include/async/core/executable/declarations/concepts.h)
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
@@ -55,7 +55,7 @@ flowchart TB
 - [`utils::drive_one`](../../../include/async/core/driver/utils/drive_one.h)
 - [`WeightedPriority`](../../../include/async/core/policy/WeightedPriority.h)
 - [`work_executor_c`](../../../include/async/core/scheduling/declarations/concepts.h)
-- [`WorkStealingStream`](../../../include/async/core/stream/WorkStealingStream.h)
+- [`WorkStealingStream`](../../../include/async/core/context/details/WorkStealingStream.h)
 
 </details>
 <!-- /docs-builder:refs -->
@@ -97,11 +97,11 @@ flowchart TB
 - [`BasicDispatcher`](../../../include/async/core/dispatcher/BasicDispatcher.h)
 - [`BasicExecutor`](../../../include/async/core/executor/BasicExecutor.h)
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
-- [`DispatchRequestStream`](../../../include/async/core/stream/DispatchRequestStream.h)
+- [`DispatchRequestStream`](../../../include/async/core/context/details/DispatchRequestStream.h)
 - [`drainable_stream_c`](../../../include/async/core/stream/declarations/concepts.h)
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
 - [`matched_c`](../../../include/async/core/driver/declarations/concepts.h)
-- [`PriorityStream`](../../../include/async/core/stream/PriorityStream.h)
+- [`PriorityStream`](../../../include/async/core/context/details/PriorityStream.h)
 - [`retry_stream_c`](../../../include/async/core/stream/declarations/concepts.h)
 - [`sink_c / rejecting_sink_c`](../../../include/async/core/sink/declarations/concepts.h)
 - [`stream_c`](../../../include/async/core/stream/declarations/concepts.h)
@@ -263,10 +263,10 @@ flowchart TB
 - [`CompletionTracker`](../../../include/async/core/context/details/ContextTracking.h)
 - [`ContextResources`](../../../include/async/core/context/details/ContextResources.h)
 - [`DispatchRequestSink`](../../../include/async/core/context/details/DispatchRequestSink.h)
-- [`DispatchRequestStream`](../../../include/async/core/stream/DispatchRequestStream.h)
+- [`DispatchRequestStream`](../../../include/async/core/context/details/DispatchRequestStream.h)
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
 - [`ExecutionPort`](../../../include/async/core/context/ExecutionPort.h)
-- [`PriorityStream`](../../../include/async/core/stream/PriorityStream.h)
+- [`PriorityStream`](../../../include/async/core/context/details/PriorityStream.h)
 - [`queue::intrusive::mpmc::Queue`](../../../include/async/core/queue/intrusive/mpmc/Queue.h)
 - [`receiver_c`](../../../include/async/protocols/receiver.h)
 - [`RoundRobin`](../../../include/async/core/policy/RoundRobin.h)
@@ -276,7 +276,7 @@ flowchart TB
 - [`SubmissionGate`](../../../include/async/core/context/details/ContextTracking.h)
 - [`SubmissionPort`](../../../include/async/core/context/SubmissionPort.h)
 - [`SubmissionSink`](../../../include/async/core/sink/SubmissionSink.h)
-- [`WorkStealingStream`](../../../include/async/core/stream/WorkStealingStream.h)
+- [`WorkStealingStream`](../../../include/async/core/context/details/WorkStealingStream.h)
 
 </details>
 <!-- /docs-builder:refs -->

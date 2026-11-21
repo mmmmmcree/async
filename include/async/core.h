@@ -28,10 +28,6 @@
 #include <async/core/stream/utils/pull_one.h>
 #include <async/core/stream/utils/pull_any.h>
 #include <async/core/stream/utils/pull_all.h>
-#include <async/core/stream/SelectedStream.h>
-#include <async/core/stream/PriorityStream.h>
-#include <async/core/stream/DispatchRequestStream.h>
-#include <async/core/stream/WorkStealingStream.h>
 #include <async/core/sink/declarations/concepts.h>
 #include <async/core/sink/SubmissionSink.h>
 #include <async/core/sink/AnySinkRef.h>

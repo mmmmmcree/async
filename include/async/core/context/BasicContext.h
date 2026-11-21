@@ -9,6 +9,9 @@
 #include <async/core/context/details/ContextCoordinator.h>
 #include <async/core/context/details/DispatchingExecutor.h>
 #include <async/core/context/details/DispatchRequestSink.h>
+#include <async/core/context/details/DispatchRequestStream.h>
+#include <async/core/context/details/PriorityStream.h>
+#include <async/core/context/details/WorkStealingStream.h>
 #include <async/core/details/ResourceObject.h>
 #include <async/core/notify/declarations/concepts.h>
 #include <async/core/notify/EventPumpSignal.h>
@@ -21,9 +24,6 @@
 #include <async/core/queue/intrusive/mpmc/Queue.h>
 #include <async/core/dispatcher/BasicDispatcher.h>
 #include <async/core/executor/BasicExecutor.h>
-#include <async/core/stream/DispatchRequestStream.h>
-#include <async/core/stream/WorkStealingStream.h>
-#include <async/core/stream/PriorityStream.h>
 #include <async/core/sink/SubmissionSink.h>
 #include <async/core/sink/ExecuteExecutableSink.h>
 #include <async/core/sink/CancelExecutableSink.h>
@@ -57,11 +57,11 @@ struct DefaultContextComponents
     template <typename Record>
     using cancel_sink_t = CancelExecutableSink<Record>;
     template <typename Queue>
-    using request_stream_t = DispatchRequestStream<Queue, policy::RoundRobin, policy::RoundRobin>;
+    using request_stream_t = details::DispatchRequestStream<Queue, policy::RoundRobin, policy::RoundRobin>;
     template <typename Queue>
-    using execution_stream_t = WorkStealingStream<Queue, policy::RoundRobin>;
+    using execution_stream_t = details::WorkStealingStream<Queue, policy::RoundRobin>;
     template <typename Stream>
-    using priority_stream_t = PriorityStream<Stream, policy::WeightedPriority<4, 2, 1>>;
+    using priority_stream_t = details::PriorityStream<Stream, policy::WeightedPriority<4, 2, 1>>;
     template <typename Stream, typename Sink>
     using dispatcher_t = BasicDispatcher<Stream, Sink>;
     template <typename Stream, typename Sink>
