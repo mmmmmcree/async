@@ -39,8 +39,8 @@ flowchart TB
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
 - [`context_components_c`](../../../include/async/core/context/declarations/concepts.h)
 - [`Deque`](../../../include/async/core/queue/non_intrusive/spmc/Deque.h)
-- [`DispatchRequestSink`](../../../include/async/core/context/details/DispatchRequestSink.h)
-- [`DispatchRequestStream`](../../../include/async/core/context/details/DispatchRequestStream.h)
+- [`DispatchRequestSink`](../../../include/async/core/context/details/sink/DispatchRequestSink.h)
+- [`DispatchRequestStream`](../../../include/async/core/context/details/stream/DispatchRequestStream.h)
 - [`driver_c`](../../../include/async/core/driver/declarations/concepts.h)
 - [`executable_c / cancellable_executable_c`](../../../include/async/core/executable/declarations/concepts.h)
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
@@ -55,14 +55,16 @@ flowchart TB
 - [`utils::drive_one`](../../../include/async/core/driver/utils/drive_one.h)
 - [`WeightedPriority`](../../../include/async/core/policy/WeightedPriority.h)
 - [`work_executor_c`](../../../include/async/core/scheduling/declarations/concepts.h)
-- [`WorkStealingStream`](../../../include/async/core/context/details/WorkStealingStream.h)
+- [`WorkStealingStream`](../../../include/async/core/context/details/stream/WorkStealingStream.h)
 
 </details>
 <!-- /docs-builder:refs -->
 
 A Stream composes queues or other streams and encapsulates selection and behaviors such as retaining a pending record. A Sink handles reception, routing, or terminal processing and can wrap another sink. `BasicDriver` performs one `pullOne → receive` step and returns `std::error_code`. An empty code means the step made progress. `errc::no_work` means no record was available. Services and event pumps use the same result convention. The dispatcher and executor convert codes into `DispatchReport` and `ExecutionReport`, respectively.
 
-`BasicContext<Components>` configures the event pump, thread handles, records, queues, sinks, dispatcher, and executor. Context assembles its request, execution, and priority streams, target routing, and dispatch and execution sequence internally. `context_components_c<Components>` checks the replaceable components' protocols, constructors, and compatibility with the assembled types. The notifier comes from the configured event pump. The `BasicContext` header also defines the default component set.
+`BasicContext<Components>` configures thread handles, records, queues, sinks, dispatcher, and executor. Context assembles its request, execution, and priority streams, target routing, and dispatch and execution sequence internally. `context_components_c<Components, Pump>` checks the replaceable components' protocols, constructors, and compatibility with the assembled types. The notifier comes from the Context’s event pump. The `BasicContext` header also defines the default component set.
+
+`ContextInfo` uses the current `std::pmr::get_default_resource()` for configuration storage by default. The standard initial default resource allocates from the heap. `ContextInfo(configuration_resource)` selects an explicit configuration resource. `create(std::move(info))` consumes the configuration when called. On success, tokens issued by that configuration refer to the new Context. The configuration storage can be released after the call returns. The scheduling runtime is constructed in place within the Context. `getStorageRequirements()` reports the storage to reserve in the runtime and worker resources passed to `setMemoryResources`. Those resources must outlive the Context.
 
 `utils::NoSelectionPolicy` lets `selected` preserve candidate order, so a priority stream can take work in priority-band order. The default Context uses `WeightedPriority<4, 2, 1>`. The weights determine how often each band is tried first, and each attempt still checks the other candidates. When the weight count and candidate count differ, selection falls back to round-robin.
 
@@ -97,11 +99,11 @@ flowchart TB
 - [`BasicDispatcher`](../../../include/async/core/driver/dispatcher/BasicDispatcher.h)
 - [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
-- [`DispatchRequestStream`](../../../include/async/core/context/details/DispatchRequestStream.h)
+- [`DispatchRequestStream`](../../../include/async/core/context/details/stream/DispatchRequestStream.h)
 - [`drainable_stream_c`](../../../include/async/core/stream/declarations/concepts.h)
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
 - [`matched_c`](../../../include/async/core/driver/declarations/concepts.h)
-- [`PriorityStream`](../../../include/async/core/context/details/PriorityStream.h)
+- [`PriorityStream`](../../../include/async/core/context/details/stream/PriorityStream.h)
 - [`retry_stream_c`](../../../include/async/core/stream/declarations/concepts.h)
 - [`sink_c / rejecting_sink_c`](../../../include/async/core/sink/declarations/concepts.h)
 - [`stream_c`](../../../include/async/core/stream/declarations/concepts.h)
@@ -129,7 +131,7 @@ flowchart TB
     workers -->|drives| executor
     workers -->|stop, completion, and result codes| coordinator["worker_coordinator_c<br/>ContextCoordinator"]
     coordinator -->|reuses the wait protocol| waiter["notify::signal_waiter_c<br/>EventPumpSignal"]
-    context -->|owns and drives| host["ServiceHost + EventPump<br/>Ready services, timers, and shared waiting"]
+    context -->|drives| host["ServiceHost + EventPump<br/>Ready services, timers, and shared waiting"]
     host -->|non-owning registration| service["service_c: specialized driver_c<br/>start / driveOne / requestStop<br/>AnyServiceRef / sandbox OneShotTimer"]
     host -->|event pump protocol| pump["notify::event_pump_c: specialized driver_c<br/>driveOne / waitUntil / wake<br/>SemaphoreEvent / custom platform pump"]
     service -->|ready, timer, and stop notifications| handle["ServiceHandle<br/>notifyReady / wakeAt / wakeAfter / notifyStopped"]
@@ -158,7 +160,7 @@ flowchart TB
 - [`ServiceHost`](../../../include/async/core/service/ServiceHost.h)
 - [`SubmissionPort`](../../../include/async/core/context/SubmissionPort.h)
 - [`worker_coordinator_c`](../../../include/async/core/worker/declarations/concepts.h)
-- [`WorkerPool`](../../../include/async/core/worker/WorkerPool.h)
+- [`WorkerPool`](../../../include/async/core/context/details/WorkerPool.h)
 
 </details>
 <!-- /docs-builder:refs -->
@@ -177,7 +179,7 @@ Workers check the stop request before every step. Joining their threads guarante
 
 ### Readiness Notifications and Timers
 
-The Context driver thread serializes service lifecycle calls and `driveOne()`. Callers can use `ServiceHandle` across threads.
+The owner thread starts and stops services. `ServiceExecution::eOwner` keeps service steps on that thread. The owner and workers can both advance `ServiceExecution::eShared` services, one step at a time for each service. The owner finishes service cleanup during shutdown. Callers can use `ServiceHandle` across threads.
 
 `wakeAt(deadline)` replaces the pending timer with an absolute `steady_clock` deadline. Pass `time_point::max()` to cancel it. `wakeAfter(delay)` measures the delay from the call. Zero and negative delays expire immediately. Delays beyond the supported range use the latest available deadline.
 
@@ -215,9 +217,11 @@ flowchart TB
 </details>
 <!-- /docs-builder:refs -->
 
-`enableServiceHandling()` calls `Service.start(handle)`. `run()` enables service handling automatically. The caller owns the service and borrows the event pump through `getEventPump()`. The default `notify::SemaphoreEvent` supplies timed waits and cross-thread wakes. A custom pump provides platform OS event registration and callbacks. Idle services receive no per-service polling.
+`ContextInfo::addService(service, execution)` borrows the service and reserves a registration slot. The default execution target is the owner. `registerService(service)` can fill slots reserved through `setServiceCapacity()` before driving begins. Both registrations call `Service.start(handle)` on the owner. A service can call `notifyReady()` when data arrives, arm a one-shot timer, or call `wakeAfter()` after each step to repeat.
 
-`ServiceHost::get_storage_requirements(capacity)` returns a public `StorageRequirements` with size and alignment. `create(capacity, memory_resource&)` prepares fixed registration entries and a timer heap. The budget query and allocation share an internal layout definition. Context aggregates the component requirements, while components retain their layout templates. The ready queue links the registration entries directly and coalesces repeat notifications through their link state. `IndexedHeap` tracks timer positions and supports O(log N) updates and removals. The host mutex coordinates state changes. The host releases it before calling services or waking the event pump.
+An external loop drives platform events and calls `Context::driveOne()` on the same thread. It can use `getServiceWakeTime()` to choose its wait deadline and pass its loop to `BasicContext context {pump}` to receive cross-thread wakeups. With no workers, the owner advances the services and shared work. Call `start()` to launch configured workers and let them dispatch and execute shared work while the external loop continues driving Context. `run()` drives the configured pump and waits internally. The default `SemaphoreEvent` provides timed waits and cross-thread wakes.
+
+`ServiceHost::get_storage_requirements(capacity)` returns a public `StorageRequirements` with size and alignment. `create(capacity, memory_resource&)` prepares fixed registration entries and a timer heap. Context adds `StorageRequirements` values in allocation order. Addition pads the start of each subsequent block to its alignment. The ready queue links the registration entries directly and coalesces repeat notifications through their link state. `IndexedHeap` tracks timer positions and supports O(log N) updates and removals. The host mutex coordinates state changes. The host releases it before calling services or waking the event pump.
 
 <!-- diagram-notes: submission-execution -->
 
@@ -232,7 +236,7 @@ flowchart TB
     port["SubmissionPort<br/>Caller or service driver thread"]
     port --> scheduler["SchedulerHandle<br/>Target + inherited or overridden priority"]
     scheduler --> operation["ScheduleOperation<br/>SchedulingRecord + executable"]
-    operation --> gate["SubmissionGate"]
+    operation --> gate["SubmissionEndpointSink"]
     gate --> submission["SubmissionSink<br/>Enqueue by priority and wake"]
     submission --> request_queues["Request queues<br/>Grouped by priority"]
     request_queues --> requests["PriorityStream / DispatchRequestStream<br/>Select a request; retain pending records"]
@@ -247,7 +251,7 @@ flowchart TB
     local_stream --> local_drive["getExecutionPort(token)<br/>Port caller thread; no stealing"]
     shared_drive --> executor["BasicExecutor / BasicDriver"]
     local_drive --> executor
-    executor --> sink["ExecuteExecutableSink + CompletionTracker"]
+    executor --> sink["ExecuteExecutableSink + TrackedCompletionSink"]
     sink --> completion["User task / receiver<br/>set_value / set_error / set_stopped"]
 ```
 
@@ -260,28 +264,28 @@ flowchart TB
 - [`BasicDriver`](../../../include/async/core/driver/BasicDriver.h)
 - [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
-- [`CompletionTracker`](../../../include/async/core/context/details/ContextTracking.h)
-- [`ContextResources`](../../../include/async/core/context/details/ContextResources.h)
-- [`DispatchRequestSink`](../../../include/async/core/context/details/DispatchRequestSink.h)
-- [`DispatchRequestStream`](../../../include/async/core/context/details/DispatchRequestStream.h)
+- [`TrackedCompletionSink`](../../../include/async/core/context/details/sink/TrackedCompletionSink.h)
+- [`ContextSchedulingRuntime`](../../../include/async/core/context/details/ContextSchedulingRuntime.h)
+- [`DispatchRequestSink`](../../../include/async/core/context/details/sink/DispatchRequestSink.h)
+- [`DispatchRequestStream`](../../../include/async/core/context/details/stream/DispatchRequestStream.h)
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
 - [`ExecutionPort`](../../../include/async/core/context/ExecutionPort.h)
-- [`PriorityStream`](../../../include/async/core/context/details/PriorityStream.h)
+- [`PriorityStream`](../../../include/async/core/context/details/stream/PriorityStream.h)
 - [`queue::intrusive::mpmc::Queue`](../../../include/async/core/queue/intrusive/mpmc/Queue.h)
 - [`receiver_c`](../../../include/async/protocols/receiver.h)
 - [`RoundRobin`](../../../include/async/core/policy/RoundRobin.h)
 - [`ScheduleOperation`](../../../include/async/core/scheduling/details/ScheduleOperation.h)
 - [`SchedulerHandle`](../../../include/async/core/scheduling/SchedulerHandle.h)
 - [`SchedulingRecord`](../../../include/async/core/scheduling/SchedulingRecord.h)
-- [`SubmissionGate`](../../../include/async/core/context/details/ContextTracking.h)
+- [`SubmissionEndpointSink`](../../../include/async/core/context/details/sink/SubmissionEndpointSink.h)
 - [`SubmissionPort`](../../../include/async/core/context/SubmissionPort.h)
 - [`SubmissionSink`](../../../include/async/core/sink/SubmissionSink.h)
-- [`WorkStealingStream`](../../../include/async/core/context/details/WorkStealingStream.h)
+- [`WorkStealingStream`](../../../include/async/core/context/details/stream/WorkStealingStream.h)
 
 </details>
 <!-- /docs-builder:refs -->
 
-The owner's and workers' `DispatchingExecutor` selects and drives a dispatcher before attempting shared work. A token-local `ExecutionPort` only executes from its own queues. `executeOne()` returns an `ExecutionReport`. `waitAndExecuteOne()` waits for a wake before attempting execution. Completion updates the outstanding count and notifies waiters.
+The owner's and workers' `DispatchingExecutor` selects and drives a dispatcher before attempting shared work. A token-local `ExecutionPort` only executes from its own queues. The caller chooses the thread and serializes calls that drive the same local port. `executeOne()` returns an `ExecutionReport`. `waitAndExecuteOne()` waits for a wake before attempting execution. Completion updates the outstanding count and notifies waiters.
 
 `ExecutionResult` is an enum class with four mutually exclusive results: `eIdle`, `eSucceeded`, `eStopped`, and `eFailed`. A default `ExecutionReport` is idle. The static methods `make_from_succeeded`, `make_from_stopped`, and `make_from_error_code` create the other reports, and the class encapsulates their fields. A nonempty `ec` means failed, while an empty `ec` passed to `make_from_error_code` means succeeded. Use `isSucceeded`, `isStopped`, and `isFailed` to query the result. Implicit conversion to `bool` returns true only for succeeded. A dispatch-only step can succeed, and `getExecutedCount()` separately reports how many tasks actually ran.
 
@@ -312,15 +316,15 @@ flowchart TB
 
 - [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
-- [`CompletionTracker`](../../../include/async/core/context/details/ContextTracking.h)
+- [`TrackedCompletionSink`](../../../include/async/core/context/details/sink/TrackedCompletionSink.h)
 - [`ContextCoordinator / ExecutionGuard`](../../../include/async/core/context/details/ContextCoordinator.h)
 - [`DispatchingExecutor`](../../../include/async/core/context/details/DispatchingExecutor.h)
 - [`notify::event_pump_c`](../../../include/async/core/notify/declarations/concepts.h)
 - [`service_c`](../../../include/async/core/service/declarations/concepts.h)
 - [`ServiceHandle`](../../../include/async/core/service/ServiceHandle.h)
 - [`ServiceHost`](../../../include/async/core/service/ServiceHost.h)
-- [`SubmissionGate`](../../../include/async/core/context/details/ContextTracking.h)
-- [`WorkerPool`](../../../include/async/core/worker/WorkerPool.h)
+- [`SubmissionEndpointSink`](../../../include/async/core/context/details/sink/SubmissionEndpointSink.h)
+- [`WorkerPool`](../../../include/async/core/context/details/WorkerPool.h)
 
 </details>
 <!-- /docs-builder:refs -->
@@ -340,7 +344,7 @@ flowchart TB
     gate --> services["Service.requestStop()<br/>Drive events until notifyStopped()"]
     services --> admission["Close the admission gate"]
     admission --> quiescent["Wait for in-flight callbacks to return<br/>Join workers and wait for execution to quiesce"]
-    quiescent --> cancel["pullAll remaining records at each stage<br/>CancelExecutableSink + CompletionTracker"]
+    quiescent --> cancel["pullAll remaining records at each stage<br/>CancelExecutableSink + TrackedCompletionSink"]
     cancel --> completion["Each remaining operation<br/>Receives set_stopped exactly once"]
     completion --> done["Shutdown complete; run() returns"]
 ```
@@ -349,19 +353,19 @@ flowchart TB
 <details>
 <summary>Related source</summary>
 
-- [`ActivityGate`](../../../include/async/core/details/ActivityGate.h)
+- [`ActivityGate`](../../../include/async/core/context/details/ActivityGate.h)
 - [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
-- [`CompletionTracker`](../../../include/async/core/context/details/ContextTracking.h)
+- [`TrackedCompletionSink`](../../../include/async/core/context/details/sink/TrackedCompletionSink.h)
 - [`ContextCoordinator / ExecutionGuard`](../../../include/async/core/context/details/ContextCoordinator.h)
 - [`notify::event_pump_c`](../../../include/async/core/notify/declarations/concepts.h)
 - [`receiver_c`](../../../include/async/protocols/receiver.h)
 - [`ScheduleOperation`](../../../include/async/core/scheduling/details/ScheduleOperation.h)
 - [`ServiceHandle`](../../../include/async/core/service/ServiceHandle.h)
 - [`ServiceHost`](../../../include/async/core/service/ServiceHost.h)
-- [`SubmissionGate`](../../../include/async/core/context/details/ContextTracking.h)
+- [`SubmissionEndpointSink`](../../../include/async/core/context/details/sink/SubmissionEndpointSink.h)
 - [`utils::pull_all`](../../../include/async/core/stream/utils/pull_all.h)
-- [`WorkerPool`](../../../include/async/core/worker/WorkerPool.h)
+- [`WorkerPool`](../../../include/async/core/context/details/WorkerPool.h)
 
 </details>
 <!-- /docs-builder:refs -->

@@ -39,8 +39,8 @@ flowchart TB
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
 - [`context_components_c`](../../../include/async/core/context/declarations/concepts.h)
 - [`Deque`](../../../include/async/core/queue/non_intrusive/spmc/Deque.h)
-- [`DispatchRequestSink`](../../../include/async/core/context/details/DispatchRequestSink.h)
-- [`DispatchRequestStream`](../../../include/async/core/context/details/DispatchRequestStream.h)
+- [`DispatchRequestSink`](../../../include/async/core/context/details/sink/DispatchRequestSink.h)
+- [`DispatchRequestStream`](../../../include/async/core/context/details/stream/DispatchRequestStream.h)
 - [`driver_c`](../../../include/async/core/driver/declarations/concepts.h)
 - [`executable_c / cancellable_executable_c`](../../../include/async/core/executable/declarations/concepts.h)
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
@@ -55,14 +55,16 @@ flowchart TB
 - [`utils::drive_one`](../../../include/async/core/driver/utils/drive_one.h)
 - [`WeightedPriority`](../../../include/async/core/policy/WeightedPriority.h)
 - [`work_executor_c`](../../../include/async/core/scheduling/declarations/concepts.h)
-- [`WorkStealingStream`](../../../include/async/core/context/details/WorkStealingStream.h)
+- [`WorkStealingStream`](../../../include/async/core/context/details/stream/WorkStealingStream.h)
 
 </details>
 <!-- /docs-builder:refs -->
 
 Stream 可以组合 Queue 或其他 Stream，封装选择策略及 pending 等行为。Sink 封装接收、路由或终端处理，也可以继续包装其他 Sink。BasicDriver 负责一次 `pullOne → receive`，返回 `std::error_code`。空结果码表示已推进一步，`errc::no_work` 表示没有可处理的记录。服务和事件泵采用相同的结果码约定。Dispatcher 与 Executor 分别将结果码转换为 `DispatchReport` 和 `ExecutionReport`。
 
-`BasicContext<Components>` 的组件集配置事件泵、线程句柄、记录、队列、Sink、Dispatcher 和 Executor。Context 内部装配请求流、执行流、优先级流、目标路由和分发执行流程。`context_components_c<Components>` 检查可替换组件的协议、构造方式及其与实际装配类型的兼容性。Notifier 从配置的事件泵推导。默认组件与 `BasicContext` 放在同一头文件中。
+`BasicContext<Components>` 的组件集配置线程句柄、记录、队列、Sink、Dispatcher 和 Executor。Context 内部装配请求流、执行流、优先级流、目标路由和分发执行流程。`context_components_c<Components, Pump>` 检查可替换组件的协议、构造方式及其与实际装配类型的兼容性。Notifier 从 Context 的事件泵类型推导。默认组件与 `BasicContext` 放在同一头文件中。
+
+`ContextInfo` 的默认构造使用当前的 `std::pmr::get_default_resource()` 保存配置。标准初始默认资源从堆分配，也可通过 `ContextInfo(configuration_resource)` 指定配置存储。调用 `create(std::move(info))` 时会消费该配置。创建成功后，配置先前签发的 token 指向新建的 Context。调用返回后即可释放配置存储。调度 Runtime 在 Context 内原位构造。`getStorageRequirements()` 返回传给 `setMemoryResources` 的运行时和 worker 资源所需的存储预算。这些资源须存活至 Context 析构完成。
 
 `utils::NoSelectionPolicy` 让 `selected` 保留候选顺序，优先级流可用它实现按档位顺序取任务。默认 Context 使用 `WeightedPriority<4, 2, 1>`，权重决定各档被优先尝试的次数，每次仍会遍历其余候选。权重数量与候选数量不匹配时使用普通轮转。
 
@@ -97,11 +99,11 @@ flowchart TB
 - [`BasicDispatcher`](../../../include/async/core/driver/dispatcher/BasicDispatcher.h)
 - [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
-- [`DispatchRequestStream`](../../../include/async/core/context/details/DispatchRequestStream.h)
+- [`DispatchRequestStream`](../../../include/async/core/context/details/stream/DispatchRequestStream.h)
 - [`drainable_stream_c`](../../../include/async/core/stream/declarations/concepts.h)
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
 - [`matched_c`](../../../include/async/core/driver/declarations/concepts.h)
-- [`PriorityStream`](../../../include/async/core/context/details/PriorityStream.h)
+- [`PriorityStream`](../../../include/async/core/context/details/stream/PriorityStream.h)
 - [`retry_stream_c`](../../../include/async/core/stream/declarations/concepts.h)
 - [`sink_c / rejecting_sink_c`](../../../include/async/core/sink/declarations/concepts.h)
 - [`stream_c`](../../../include/async/core/stream/declarations/concepts.h)
@@ -129,7 +131,7 @@ flowchart TB
     workers -->|驱动| executor
     workers -->|停止查询、完成判断与错误码汇总| coordinator["worker_coordinator_c<br/>ContextCoordinator"]
     coordinator -->|复用等待协议| waiter["notify::signal_waiter_c<br/>EventPumpSignal"]
-    context -->|拥有并驱动| host["ServiceHost + EventPump<br/>就绪服务、定时激活与统一等待"]
+    context -->|驱动| host["ServiceHost + EventPump<br/>就绪服务、定时激活与统一等待"]
     host -->|非拥有登记| service["service_c：特化的 driver_c<br/>start / driveOne / requestStop<br/>AnyServiceRef / sandbox OneShotTimer"]
     host -->|事件泵协议| pump["notify::event_pump_c：特化的 driver_c<br/>driveOne / waitUntil / wake<br/>SemaphoreEvent / 自定义平台事件泵"]
     service -->|就绪、定时、停止完成通知| handle["ServiceHandle<br/>notifyReady / wakeAt / wakeAfter / notifyStopped"]
@@ -158,7 +160,7 @@ flowchart TB
 - [`ServiceHost`](../../../include/async/core/service/ServiceHost.h)
 - [`SubmissionPort`](../../../include/async/core/context/SubmissionPort.h)
 - [`worker_coordinator_c`](../../../include/async/core/worker/declarations/concepts.h)
-- [`WorkerPool`](../../../include/async/core/worker/WorkerPool.h)
+- [`WorkerPool`](../../../include/async/core/context/details/WorkerPool.h)
 
 </details>
 <!-- /docs-builder:refs -->
@@ -177,7 +179,7 @@ Worker 在每步执行前检查停止请求，退出后的静止由线程 join �
 
 ### 就绪通知与定时调度
 
-服务激活与事件转换：生命周期和 `driveOne()` 由 Context driver thread 串行调用；`ServiceHandle` 可跨线程使用。
+owner 线程启动和停止服务。`ServiceExecution::eOwner` 让服务始终在 owner 上推进，`eShared` 允许 owner 和 worker 推进，每项服务的步骤保持串行。关闭期间由 owner 推进收尾。`ServiceHandle` 可以跨线程使用。
 
 `wakeAt(deadline)` 按 `steady_clock` 的绝对时间替换待触发定时器，传入 `time_point::max()` 可取消定时器。`wakeAfter(delay)` 从调用时起计算相对延迟，零或负延迟立即到期。超出范围的延迟截到可用的最晚截止时间。
 
@@ -215,9 +217,11 @@ flowchart TB
 </details>
 <!-- /docs-builder:refs -->
 
-`enableServiceHandling()` 调用 `Service.start(handle)`；`run()` 自动启用。Service 由调用方持有，通过 `getEventPump()` 借用事件泵。默认 `notify::SemaphoreEvent` 只提供定时等待和跨线程唤醒；平台 OS 事件注册及回调由自定义事件泵提供。休眠服务不逐个轮询。
+`ContextInfo::addService(service, execution)` 借用服务并预留一项登记存储，默认由 owner 推进。驱动开始前，`registerService(service)` 可以填充通过 `setServiceCapacity()` 预留的空位。两种登记方式都由 owner 调用 `Service.start(handle)`。服务可以在数据就绪时调用 `notifyReady()`，也可以设置一次性定时器，或在每次推进后调用 `wakeAfter()` 继续定时运行。
 
-`ServiceHost::get_storage_requirements(capacity)` 返回公共 `StorageRequirements`，表达字节数和对齐要求；`create(capacity, memory_resource&)` 准备固定登记项和定时堆，预算查询与分配共用内部布局定义。Context 汇总组件需求，布局模板留在组件内部。就绪队列直接链接登记项，重复通知通过链接状态合并；`IndexedHeap` 维护定时项的位置，支持 O(log N) 更新和删除。状态修改由 Host 的互斥锁协调，调用服务与唤醒事件泵在解锁后进行。
+外部循环可以在同一个线程交替推进平台事件和 `Context::driveOne()`。用 `getServiceWakeTime()` 获取等待截止时间，并通过 `BasicContext context {pump}` 让 Context 通知外部循环唤醒。零 worker 时，owner 推进服务和 shared 工作。调用 `start()` 可以先启动配置好的 worker，由 worker 分发和执行 shared 工作，外部循环继续驱动 Context。`run()` 会自行推进配置的 pump 并等待。默认的 `SemaphoreEvent` 提供定时等待和跨线程唤醒。
+
+`ServiceHost::get_storage_requirements(capacity)` 返回公共 `StorageRequirements`，表达字节数和对齐要求；`create(capacity, memory_resource&)` 准备固定登记项和定时堆。Context 按分配顺序用 `StorageRequirements` 的加法汇总预算，对齐后续内存块。就绪队列直接链接登记项，重复通知通过链接状态合并；`IndexedHeap` 维护定时项的位置，支持 O(log N) 更新和删除。状态修改由 Host 的互斥锁协调，调用服务与唤醒事件泵在解锁后进行。
 
 <!-- diagram-notes: submission-execution -->
 
@@ -232,7 +236,7 @@ flowchart TB
     port["SubmissionPort<br/>调用方或 service driver thread"]
     port --> scheduler["SchedulerHandle<br/>目标 + 继承或覆盖的优先级"]
     scheduler --> operation["ScheduleOperation<br/>SchedulingRecord + executable"]
-    operation --> gate["SubmissionGate"]
+    operation --> gate["SubmissionEndpointSink"]
     gate --> submission["SubmissionSink<br/>优先级入队并唤醒"]
     submission --> request_queues["Request queues<br/>按优先级分组"]
     request_queues --> requests["PriorityStream / DispatchRequestStream<br/>选择请求；保留 pending"]
@@ -247,7 +251,7 @@ flowchart TB
     local_stream --> local_drive["getExecutionPort(token)<br/>调用该 port 的线程；不窃取"]
     shared_drive --> executor["BasicExecutor / BasicDriver"]
     local_drive --> executor
-    executor --> sink["ExecuteExecutableSink + CompletionTracker"]
+    executor --> sink["ExecuteExecutableSink + TrackedCompletionSink"]
     sink --> completion["用户任务 / receiver<br/>set_value / set_error / set_stopped"]
 ```
 
@@ -260,28 +264,28 @@ flowchart TB
 - [`BasicDriver`](../../../include/async/core/driver/BasicDriver.h)
 - [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
-- [`CompletionTracker`](../../../include/async/core/context/details/ContextTracking.h)
-- [`ContextResources`](../../../include/async/core/context/details/ContextResources.h)
-- [`DispatchRequestSink`](../../../include/async/core/context/details/DispatchRequestSink.h)
-- [`DispatchRequestStream`](../../../include/async/core/context/details/DispatchRequestStream.h)
+- [`TrackedCompletionSink`](../../../include/async/core/context/details/sink/TrackedCompletionSink.h)
+- [`ContextSchedulingRuntime`](../../../include/async/core/context/details/ContextSchedulingRuntime.h)
+- [`DispatchRequestSink`](../../../include/async/core/context/details/sink/DispatchRequestSink.h)
+- [`DispatchRequestStream`](../../../include/async/core/context/details/stream/DispatchRequestStream.h)
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
 - [`ExecutionPort`](../../../include/async/core/context/ExecutionPort.h)
-- [`PriorityStream`](../../../include/async/core/context/details/PriorityStream.h)
+- [`PriorityStream`](../../../include/async/core/context/details/stream/PriorityStream.h)
 - [`queue::intrusive::mpmc::Queue`](../../../include/async/core/queue/intrusive/mpmc/Queue.h)
 - [`receiver_c`](../../../include/async/protocols/receiver.h)
 - [`RoundRobin`](../../../include/async/core/policy/RoundRobin.h)
 - [`ScheduleOperation`](../../../include/async/core/scheduling/details/ScheduleOperation.h)
 - [`SchedulerHandle`](../../../include/async/core/scheduling/SchedulerHandle.h)
 - [`SchedulingRecord`](../../../include/async/core/scheduling/SchedulingRecord.h)
-- [`SubmissionGate`](../../../include/async/core/context/details/ContextTracking.h)
+- [`SubmissionEndpointSink`](../../../include/async/core/context/details/sink/SubmissionEndpointSink.h)
 - [`SubmissionPort`](../../../include/async/core/context/SubmissionPort.h)
 - [`SubmissionSink`](../../../include/async/core/sink/SubmissionSink.h)
-- [`WorkStealingStream`](../../../include/async/core/context/details/WorkStealingStream.h)
+- [`WorkStealingStream`](../../../include/async/core/context/details/stream/WorkStealingStream.h)
 
 </details>
 <!-- /docs-builder:refs -->
 
-Owner 与 worker 的 `DispatchingExecutor` 先选择并驱动 dispatcher，再尝试执行 shared 工作。Token local ExecutionPort 只执行自身队列。`executeOne()` 返回 ExecutionReport，`waitAndExecuteOne()` 等待唤醒再尝试执行。完成会更新 outstanding 并通知等待者。
+Owner 与 worker 的 `DispatchingExecutor` 先选择并驱动 dispatcher，再尝试执行 shared 工作。Token local ExecutionPort 只执行自身队列。调用方选择执行线程，并保证同一本地端口的驱动调用串行。`executeOne()` 返回 ExecutionReport，`waitAndExecuteOne()` 等待唤醒再尝试执行。完成会更新 outstanding 并通知等待者。
 
 `ExecutionResult` 是独立的枚举类，具有 `eIdle / eSucceeded / eStopped / eFailed` 四种互斥结果。`ExecutionReport` 默认表示 idle；静态接口 `make_from_succeeded / make_from_stopped / make_from_error_code` 创建其余报告，字段由类封装。非空 `ec` 只对应 failed，空 `ec` 传入 `make_from_error_code` 时对应 succeeded。`isSucceeded / isStopped / isFailed` 查询状态，隐式 bool 仅在 succeeded 时为 true；dispatch-only 也可 succeeded，实际执行数单独由 `getExecutedCount()` 返回。
 
@@ -312,15 +316,15 @@ flowchart TB
 
 - [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
-- [`CompletionTracker`](../../../include/async/core/context/details/ContextTracking.h)
+- [`TrackedCompletionSink`](../../../include/async/core/context/details/sink/TrackedCompletionSink.h)
 - [`ContextCoordinator / ExecutionGuard`](../../../include/async/core/context/details/ContextCoordinator.h)
 - [`DispatchingExecutor`](../../../include/async/core/context/details/DispatchingExecutor.h)
 - [`notify::event_pump_c`](../../../include/async/core/notify/declarations/concepts.h)
 - [`service_c`](../../../include/async/core/service/declarations/concepts.h)
 - [`ServiceHandle`](../../../include/async/core/service/ServiceHandle.h)
 - [`ServiceHost`](../../../include/async/core/service/ServiceHost.h)
-- [`SubmissionGate`](../../../include/async/core/context/details/ContextTracking.h)
-- [`WorkerPool`](../../../include/async/core/worker/WorkerPool.h)
+- [`SubmissionEndpointSink`](../../../include/async/core/context/details/sink/SubmissionEndpointSink.h)
+- [`WorkerPool`](../../../include/async/core/context/details/WorkerPool.h)
 
 </details>
 <!-- /docs-builder:refs -->
@@ -340,7 +344,7 @@ flowchart TB
     gate --> services["Service.requestStop()<br/>继续事件驱动直到 notifyStopped()"]
     services --> admission["关闭 admission gate"]
     admission --> quiescent["等待运行中回调返回<br/>join workers；等待执行静止"]
-    quiescent --> cancel["pullAll 各级剩余记录<br/>CancelExecutableSink + CompletionTracker"]
+    quiescent --> cancel["pullAll 各级剩余记录<br/>CancelExecutableSink + TrackedCompletionSink"]
     cancel --> completion["每个剩余 operation<br/>恰好一次 set_stopped"]
     completion --> done["关闭完成；run() 返回"]
 ```
@@ -349,19 +353,19 @@ flowchart TB
 <details>
 <summary>关联源码</summary>
 
-- [`ActivityGate`](../../../include/async/core/details/ActivityGate.h)
+- [`ActivityGate`](../../../include/async/core/context/details/ActivityGate.h)
 - [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
-- [`CompletionTracker`](../../../include/async/core/context/details/ContextTracking.h)
+- [`TrackedCompletionSink`](../../../include/async/core/context/details/sink/TrackedCompletionSink.h)
 - [`ContextCoordinator / ExecutionGuard`](../../../include/async/core/context/details/ContextCoordinator.h)
 - [`notify::event_pump_c`](../../../include/async/core/notify/declarations/concepts.h)
 - [`receiver_c`](../../../include/async/protocols/receiver.h)
 - [`ScheduleOperation`](../../../include/async/core/scheduling/details/ScheduleOperation.h)
 - [`ServiceHandle`](../../../include/async/core/service/ServiceHandle.h)
 - [`ServiceHost`](../../../include/async/core/service/ServiceHost.h)
-- [`SubmissionGate`](../../../include/async/core/context/details/ContextTracking.h)
+- [`SubmissionEndpointSink`](../../../include/async/core/context/details/sink/SubmissionEndpointSink.h)
 - [`utils::pull_all`](../../../include/async/core/stream/utils/pull_all.h)
-- [`WorkerPool`](../../../include/async/core/worker/WorkerPool.h)
+- [`WorkerPool`](../../../include/async/core/context/details/WorkerPool.h)
 
 </details>
 <!-- /docs-builder:refs -->

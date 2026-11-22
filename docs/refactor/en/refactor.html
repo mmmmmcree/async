@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Async Runtime Refactor</title>
+  <link rel="stylesheet" href="../common/page.css">
+</head>
+<body>
+  <a class="skip-link" href="#top">Skip to content</a>
+  <header class="topbar"><div class="topbar-inner">
+    <div class="topbar-brand">
+      <button type="button" id="navigation-toggle" class="icon-button navigation-toggle" aria-controls="document-contents" aria-expanded="false" aria-label="On this page" title="On this page"><!-- @license lucide-static v1.75.0 - ISC -->
+<svg aria-hidden="true"
+  class="lucide lucide-panel-left"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect width="18" height="18" x="3" y="3" rx="2" />
+  <path d="M9 3v18" />
+</svg></button>
+      <a class="wordmark" href="#top">Async Runtime Refactor</a>
+    </div>
+    <div class="actions">
+      <a href="refactor.md" class="tool"><!-- @license lucide-static v1.75.0 - ISC -->
+<svg aria-hidden="true"
+  class="lucide lucide-file-text"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M10 9H8" />
+  <path d="M16 13H8" />
+  <path d="M16 17H8" />
+</svg><span>Markdown</span></a>
+      <a href="../zh/refactor.html" data-switch class="tool" lang="zh-CN"><!-- @license lucide-static v1.75.0 - ISC -->
+<svg aria-hidden="true"
+  class="lucide lucide-languages"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m5 8 6 6" />
+  <path d="m4 14 6-6 2-3" />
+  <path d="M2 5h12" />
+  <path d="M7 2h1" />
+  <path d="m22 22-5-10-5 10" />
+  <path d="M14 18h6" />
+</svg><span>简体中文</span></a>
+    </div>
+  </div></header>
+  <div class="layout">
+    <nav class="toc" id="document-contents" aria-label="On this page">
+      <div class="toc-label">On this page</div><ul><li class="toc-section" data-section="1"><a href="#section-1">Directories and component boundaries</a></li>
+<li class="toc-diagram" data-section="1"><a href="#diagram-runtime-boundaries">Runtime components and shared foundations</a></li>
+<li class="toc-section" data-section="2"><a href="#section-2">Readiness and operation submission</a></li>
+<li class="toc-diagram" data-section="2"><a href="#diagram-readiness-and-submission">File change, managed start, and local completion</a></li>
+<li class="toc-section" data-section="3"><a href="#section-3">Progress and waiting</a></li>
+<li class="toc-section" data-section="4"><a href="#section-4">Shutdown and ownership</a></li>
+<li class="toc-diagram" data-section="4"><a href="#diagram-shutdown">Shutdown across the event and execution components</a></li>
+<li class="toc-section" data-section="5"><a href="#section-5">Migration and acceptance</a></li></ul>
+    </nav>
+    <main id="top" tabindex="-1" aria-label="Async Runtime Refactor"><h1>Async Runtime Refactor</h1>
+<p>This proposal records the planned interfaces and migration order. Source links in the diagrams point to the current implementation and show where each responsibility lives today.</p>
+<section class="doc-section" aria-labelledby="section-1"><h2 id="section-1">Directories and component boundaries</h2>
+<div class="diagram-entry" data-diagram="diagram-runtime-boundaries">
+<div class="diagram-block">
+<figure class="diagram" id="diagram-runtime-boundaries" aria-labelledby="diagram-runtime-boundaries-label">
+  <figcaption><span id="diagram-runtime-boundaries-label">Runtime components and shared foundations</span><span class="diagram-tools"></span></figcaption>
+  <div class="diagram-viewport">
+    <div class="diagram-view" style="--diagram-height:360px">
+      <div class="graph-canvas" aria-hidden="true"></div>
+      <div class="graph-nodes"></div>
+    </div>
+  </div>
+  <script type="application/json" class="graph-data">{"nodes":["Host\nChooses how to drive both sides","runtime\nReadyEventStream","runtime\nOperationContext","core\nProtocols, notifications, and scheduling primitives","queue\nQueue protocols, implementations, and algorithms"],"edges":["Drives behaviors","Drives operations","","","","",""]}</script>
+</figure>
+<div class="diagram-details"></div>
+</div>
+<section class="diagram-reading" aria-labelledby="diagram-runtime-boundaries-notes">
+  <h3 id="diagram-runtime-boundaries-notes">The host composes the two runtime components</h3><div class="diagram-prose">
+
+<ul>
+<li><code>async/queue</code> contains queue protocols, intrusive and non-intrusive implementations, and algorithms for enqueueing, claiming, and draining records. The <code>work_queue_c</code> family stays in <code>core</code> because it requires executable elements. Preserve the existing namespaces and remove the queue headers' dependency on <code>core/details</code> during the move.</li>
+<li><code>async/core</code> provides reusable streams, sinks, notifiers, dispatchers, and executors. Assembly, registration, and shutdown tied to a runtime instance belong in <code>async/runtime</code>.</li>
+<li>In <code>async/runtime</code>, <code>ReadyEventStream</code> maintains ready behavior records and <code>OperationContext</code> assembles dispatchers, workers, and ports. The first version places the existing <code>SpawnHandle</code> and its allocation and completion machinery here. The host connects the two components by passing handles.</li>
+<li><code>async/execution</code> continues to provide the sender/receiver interface. The runtime uses the existing scheduler and completion protocols.</li>
+</ul>
+</div>
+</section>
+</div></section><section class="doc-section" aria-labelledby="section-2"><h2 id="section-2">Readiness and operation submission</h2>
+<div class="diagram-entry" data-diagram="diagram-readiness-and-submission">
+<div class="diagram-block">
+<figure class="diagram" id="diagram-readiness-and-submission" aria-labelledby="diagram-readiness-and-submission-label">
+  <figcaption><span id="diagram-readiness-and-submission-label">File change, managed start, and local completion</span><span class="diagram-tools"></span></figcaption>
+  <div class="diagram-viewport">
+    <div class="diagram-view" style="--diagram-height:441px">
+      <div class="graph-canvas" aria-hidden="true"></div>
+      <div class="graph-nodes"></div>
+    </div>
+  </div>
+  <script type="application/json" class="graph-data">{"nodes":["FileWatcher adapter\nPlatform readiness and report retrieval","ReadyEventStream\nPublishes claimable ready records","EventBehavior\nThe host calls driveOne once","Direct caller","SpawnHandle\nManaged start","SchedulerHandle\nScheduling entry point","OperationContext\nDispatcher, workers, and local port","Final receiver\nLocal port drives the success path"],"edges":["Report and readiness","Host claims a ready record","Submits a sender","","connect / start","Tracks managed state","Submits a scheduling record","Runs continuation"]}</script>
+</figure>
+<div class="diagram-details"></div>
+</div>
+<section class="diagram-reading" aria-labelledby="diagram-readiness-and-submission-notes">
+  <h3 id="diagram-readiness-and-submission-notes">From a file change to a local receiver</h3><div class="diagram-prose">
+
+<p><code>ReadyEventStream</code> provides nonblocking <code>pullOne()</code> and <code>isEmpty()</code>. Platform readiness, an expired timer, or a software <code>notifyReady()</code> can make a behavior ready. After claiming a record, the host or a small driver calls that behavior's <code>driveOne()</code>. Steps for a single behavior run serially. A notification received during a step marks the behavior ready for another step. This also applies to notifications from synchronous completion callbacks.</p>
+<p><code>EventBehavior</code> receives two capabilities in <code>start(EventBehaviorHandle, SpawnHandle)</code>. The first supports <code>notifyReady()</code>, <code>wakeAt()</code>, and reporting that the behavior has stopped. The second starts zero or more operations. A completion callback can resume a paced behavior. The callback can run synchronously before <code>spawn()</code> returns or on another completion thread. A behavior that allows one operation in flight sets its flag before calling <code>spawn()</code> and clears it if the start fails.</p>
+<p>The platform watcher supplies a native readiness source and a nonblocking read. The adapter registers the source and stores or delivers reports. The Windows sandbox watcher reports that a directory changed, so repeated readiness notifications can coalesce. A behavior that needs individual changes or file paths uses the records supplied by the event source. The adapter handles platform-specific reads, rearming, and waits that already consumed a signal.</p>
+<p><code>OperationContext</code> provides <code>SpawnHandle</code>, <code>SubmissionPort</code>, and <code>ExecutionPort</code>. Dispatchers route scheduling records to shared or local execution queues. With zero workers, the host advances shared work. The caller selects the thread that drives each local port serially. On success, the file-counting chain uses <code>continues_on(local_scheduler)</code> to print the result through the local port.</p>
+</div>
+</section>
+</div></section><section class="doc-section" aria-labelledby="section-3"><h2 id="section-3">Progress and waiting</h2>
+<p>On a shared thread, each host iteration gives native readiness checks, expired timers, ready behaviors, and execution work a bounded opportunity to advance. The first version can claim one ready record and run one execution step per iteration. File and timer events still receive attention during sustained operation submissions. With separate threads, the event side wakes on notifications and the execution side polls its queues. The execution policy determines when an idle executor sleeps.</p>
+<p>When both sides are idle, the host can wait for native readiness, the earliest timer deadline, or a software wakeup. Producers publish readiness or a scheduling record before signaling. The software signal stays pending until the host consumes it, and the host rechecks the work before sleeping again. A notification that arrives between the last check and the wait can then interrupt the wait. Cross-thread submissions, earlier timers, and stop requests use this wake path. The current sandbox caps the platform wait at 20 ms as a temporary measure before migration.</p>
+<p>The host chooses the threading policy. The split removes the current call to <code>driveSharedOne()</code> after a worker execution step. A policy that runs behaviors on workers can schedule one behavior step explicitly and release the right to drive that behavior when the step completes. The platform wait backend and the final policy API can be selected during implementation.</p>
+</section><section class="doc-section" aria-labelledby="section-4"><h2 id="section-4">Shutdown and ownership</h2>
+<div class="diagram-entry" data-diagram="diagram-shutdown">
+<div class="diagram-block">
+<figure class="diagram" id="diagram-shutdown" aria-labelledby="diagram-shutdown-label">
+  <figcaption><span id="diagram-shutdown-label">Shutdown across the event and execution components</span><span class="diagram-tools"></span></figcaption>
+  <div class="diagram-viewport">
+    <div class="diagram-view" style="--diagram-height:360px">
+      <div class="graph-canvas" aria-hidden="true"></div>
+      <div class="graph-nodes"></div>
+    </div>
+  </div>
+  <script type="application/json" class="graph-data">{"nodes":["Host requests behavior stop","Host keeps both sides moving\nBehaviors finish cleanup","Close managed starts\nDirect callers finish submitting","Advance active chains and local ports\nKeep external completion paths live","Stop execution and release resources\nRelease registrations and behaviors last"],"edges":["","Behaviors stop producing work","","Records and callbacks finish"]}</script>
+</figure>
+<div class="diagram-details"></div>
+</div>
+<section class="diagram-reading" aria-labelledby="diagram-shutdown-notes">
+  <h3 id="diagram-shutdown-notes">Both sides make progress during shutdown</h3><div class="diagram-prose">
+
+<p>During graceful shutdown, the host requests behavior stop and keeps both sides moving so behaviors can submit cleanup work. Once they finish producing work, the host closes managed starts and continues to process continuations of active chains. Chains that need platform events to complete or cancel keep their completion paths live during this period. Registrations, behaviors, and objects referenced by callbacks remain alive until those callbacks return. A single-threaded host advances these phases with the same step functions used during normal operation.</p>
+<p>After <code>spawn()</code> accepts an operation, its active count covers the final receiver, state reclamation, and <code>onComplete</code>. The callback can request stop. A synchronous drain from that callback would wait for the callback itself to return. Callers that use <code>connect/start</code> directly own the state and coordinate when to stop submitting. The execution side can count the scheduling records accepted from those callers. The full chain can still be waiting for an external event between two submissions.</p>
+<p>During forced shutdown, the execution side closes admission and cancels queued records that have yet to execute. Active work held by an external source completes through that source's completion or cancellation path. Shutdown is complete when accepted records and managed callbacks have finished.</p>
+</div>
+</section>
+</div></section><section class="doc-section" aria-labelledby="section-5"><h2 id="section-5">Migration and acceptance</h2>
+<ol>
+<li>Move the queue headers and generic constraints, then update includes and exports. Verify standalone queue headers in both header and module builds.</li>
+<li>Extract <code>OperationContext</code> from the current context and move the ports, workers, submission, and managed-operation shutdown. Verify that direct <code>SchedulerHandle</code> calls still work and that the host can advance shared work with zero workers.</li>
+<li>Extract readiness and timers from <code>ServiceHost</code> into <code>ReadyEventStream</code> and <code>EventBehaviorHandle</code>. Remove the worker's direct call into services. Verify idle waiting, coalesced notifications, notifications during a step, and timer deadlines that move earlier.</li>
+<li>Migrate <code>services_sandbox.cpp</code> and demonstrate a 500 ms heartbeat and two file counts. Cover zero and multiple workers, caller-driven local ports, optional pacing, completion of both counting chains, and continuations needed during shutdown. Use sustained submissions, concurrent wakeups, and synchronous completions to check that both sides continue to make progress and shut down.</li>
+</ol>
+</section></main>
+  </div>
+  
+  <aside class="inspector" id="source-inspector" aria-labelledby="source-heading" hidden>
+    <div class="inspector-header">
+      <span id="source-heading">Related source</span>
+      <button type="button" id="source-close" class="icon-button" aria-label="Close" title="Close"><!-- @license lucide-static v1.75.0 - ISC -->
+<svg aria-hidden="true"
+  class="lucide lucide-x"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M18 6 6 18" />
+  <path d="m6 6 12 12" />
+</svg></button>
+    </div>
+    <ul id="source-list"></ul>
+  </aside>
+  <script type="application/json" id="diagram-controls">{"out":"Zoom out","in":"Zoom in","fit":"Fit diagram","actualSize":"Actual size","resize":"Drag vertically or use the up and down arrows to change the canvas height. Click to reset."}</script>
+  <script defer src="../common/page.js"></script>
+</body>
+</html>
