@@ -10,7 +10,7 @@
 LCF_ASYNC_EXPORT
 namespace lcf::async {
 
-template <rejecting_sink_c Sink, bool has_local_target = false>
+template <rejecting_sink_c Sink, bool has_local_target>
 class SubmissionPort;
 
 template <rejecting_sink_c Sink>

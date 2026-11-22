@@ -57,7 +57,7 @@ public:
     { m_runtime_resource_p = &runtime; m_worker_resource_p = &workers; return *this; }
     template <typename ContextType>
     ContextStorageRequirements getStorageRequirements() const noexcept;
-    bool isValid() const noexcept { return m_domain_id != k_unbound_domain_id; }
+    bool isValid() const noexcept { return m_domain_id != k_unbound_domain_id and m_dispatcher_count > 0; }
     std::uint32_t getDomainId() const noexcept { return m_domain_id; }
     std::uint32_t getWorkerCount() const noexcept { return m_worker_count; }
     std::uint32_t getDispatcherCount() const noexcept { return m_dispatcher_count; }

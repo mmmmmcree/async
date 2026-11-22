@@ -8,7 +8,6 @@
 #include <async/core/context/details/ContextSchedulingRuntime.h>
 #include <async/core/context/details/ContextCoordinator.h>
 #include <async/core/declarations/structs.h>
-#include <async/core/context/details/ResourceObject.h>
 #include <async/core/notify/declarations/concepts.h>
 #include <async/core/notify/EventPumpSignal.h>
 #include <async/core/notify/SemaphoreEvent.h>
@@ -26,6 +25,7 @@
 #include <atomic>
 #include <cassert>
 #include <condition_variable>
+#include <optional>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -56,23 +56,21 @@ template <typename Components = DefaultContextComponents, typename PumpStorage =
 requires context_components_c<Components, PumpStorage>
 class BasicContext
 {
-    template <typename, bool>
-    friend class ExecutionPort;
+    template <typename, bool> friend class ExecutionPort;
     using EventPump = std::remove_reference_t<PumpStorage>;
     using ThreadHandle = typename Components::thread_handle_t;
     using Signal = notify::EventPumpSignal<EventPump>;
     using Notifier = notify::SignalNotifier<Signal>;
     using Coordinator = details::ContextCoordinator<Signal>;
     using Runtime = details::ContextSchedulingRuntime<Components, Coordinator, Notifier>;
-    using SharedSubmissionPort = SubmissionPort<typename Runtime::submission_endpoint_t>;
+    using SharedSubmissionPort = SubmissionPort<typename Runtime::submission_endpoint_t, false>;
     using LocalSubmissionPort = SubmissionPort<typename Runtime::submission_endpoint_t, true>;
-    using OwnerPort = ExecutionPort<BasicContext, true>;
-    using LocalPort = ExecutionPort<BasicContext, false>;
+    using OwnerExecutionPort = ExecutionPort<BasicContext, true>;
+    using LocalExecutionPort = ExecutionPort<BasicContext, false>;
 public:
     static ContextStorageRequirements get_storage_requirements(const ContextInfo & info) noexcept
     {
-        const auto [runtime_size, runtime_alignment] = StorageRequirements::for_type<Runtime>()
-            + Runtime::get_storage_requirements(info)
+        const auto [runtime_size, runtime_alignment] = Runtime::get_storage_requirements(info)
             + ServiceHost<EventPump>::get_storage_requirements(info.getServiceCapacity());
         const auto [worker_size, worker_alignment] = Runtime::get_worker_storage_requirements(info);
         return {runtime_size, runtime_alignment, worker_size, worker_alignment};
@@ -96,17 +94,18 @@ public:
     std::error_code create(ContextInfo info) noexcept
     {
         if (m_runtime) { return std::make_error_code(std::errc::operation_in_progress); }
-        if (not info.isValid() or info.getDispatcherCount() == 0) { return std::make_error_code(std::errc::invalid_argument); }
+        if (not info.isValid()) { return std::make_error_code(std::errc::invalid_argument); }
         try {
-            auto & resource = info.getRuntimeMemoryResource();
-            auto runtime = details::make_resource_object<Runtime>(resource, info, m_coordinator, Notifier {m_signal});
-            if (const auto ec = m_services.create(info.getServiceCapacity(), resource)) { return ec; }
-            m_domain = info.getDomainId();
-            m_runtime = std::move(runtime);
+            m_runtime.emplace(info, m_coordinator, Notifier {m_signal});
         } catch (const std::bad_alloc &) { return std::make_error_code(std::errc::not_enough_memory); }
         catch (const std::length_error &) { return std::make_error_code(std::errc::value_too_large); }
         catch (const std::system_error & exception) { return exception.code(); }
         catch (...) { return errc::unexpected_exception; }
+        if (const auto ec = m_services.create(info.getServiceCapacity(), info.getRuntimeMemoryResource())) {
+            m_runtime.reset();
+            return ec;
+        }
+        m_domain = info.getDomainId();
         return {};
     }
     SharedSubmissionPort getSubmissionPort() noexcept
@@ -120,11 +119,11 @@ public:
         auto & endpoint = m_runtime->getLocalSubmissionEndpoint(token.getIndex());
         return LocalSubmissionPort {endpoint, token, endpoint.getPriority()};
     }
-    OwnerPort getExecutionPort() noexcept { return OwnerPort {*this}; }
-    LocalPort getExecutionPort(PortToken token) noexcept
+    OwnerExecutionPort getExecutionPort() noexcept { return OwnerExecutionPort {*this}; }
+    LocalExecutionPort getExecutionPort(PortToken token) noexcept
     {
         assert(token.getDomainId() == m_domain);
-        return LocalPort {*this, token.getIndex()};
+        return LocalExecutionPort {*this, token.getIndex()};
     }
     template <service_c Service>
     std::error_code registerService(Service & service) noexcept
@@ -267,7 +266,7 @@ private:
     Signal m_signal {m_event_pump};
     Coordinator m_coordinator {m_signal};
     ServiceHost<EventPump> m_services {m_event_pump};
-    details::ResourceObject<Runtime> m_runtime;
+    std::optional<Runtime> m_runtime;
     std::uint32_t m_domain = 0;
     std::atomic<bool> m_submission_close_requested {false};
     std::atomic<bool> m_closed {false};
