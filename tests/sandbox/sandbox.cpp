@@ -8,6 +8,7 @@
 #include <semaphore>
 #include <stop_token>
 #include <thread>
+#include <utility>
 
 namespace async = lcf::async;
 namespace ex = async::exec;
@@ -73,17 +74,13 @@ int main()
     std::array<std::byte, 16 * 1024> storage;
     std::pmr::monotonic_buffer_resource memory {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     async::Context context;
-    std::optional<async::PortToken> caller;
-    std::optional<async::SchedulerToken> shared;
-    {
-        async::ContextInfo info;
-        info.setMemoryResources(memory, memory).setWorkerCount(2).setDispatcherCount(2).setServiceCapacity(1);
-        caller = info.addPort(async::Priority::eHigh);
-        shared = info.addSharedScheduler();
-        if (const auto ec = context.create(info)) { std::cerr << ec.message() << '\n'; return 1; }
-    }
-    const auto submission_port = context.getSubmissionPort(*caller);
-    auto shared_scheduler = submission_port.getSchedulerHandle(*shared);
+    async::ContextInfo info;
+    info.setMemoryResources(memory, memory).setWorkerCount(2).setDispatcherCount(2).setServiceCapacity(1);
+    const auto caller = info.addPort(async::Priority::eHigh);
+    const auto shared = info.addSharedScheduler();
+    if (const auto ec = context.create(std::move(info))) { std::cerr << ec.message() << '\n'; return 1; }
+    const auto submission_port = context.getSubmissionPort(caller);
+    auto shared_scheduler = submission_port.getSchedulerHandle(shared);
     shared_scheduler.setPriority(async::Priority::eNormal);
     const auto caller_scheduler = submission_port.getPortSchedulerHandle();
 
@@ -114,7 +111,7 @@ int main()
     std::thread driver {[&] { run_ec = context.run(); }};
     const auto driver_thread = driver.get_id();
     const auto caller_thread = std::this_thread::get_id();
-    auto execution_port = context.getExecutionPort(*caller);
+    auto execution_port = context.getExecutionPort(caller);
     while (not done.stop_requested()) {
         if (not execution_port.waitAndExecuteOne(done.get_token())) { break; }
     }

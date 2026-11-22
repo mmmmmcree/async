@@ -93,10 +93,10 @@ public:
     BasicContext & operator=(const BasicContext &) = delete;
     BasicContext & operator=(BasicContext &&) = delete;
 public:
-    std::error_code create(const ContextInfo & info) noexcept
+    std::error_code create(ContextInfo info) noexcept
     {
         if (m_runtime) { return std::make_error_code(std::errc::operation_in_progress); }
-        if (info.getDispatcherCount() == 0) { return std::make_error_code(std::errc::invalid_argument); }
+        if (not info.isValid() or info.getDispatcherCount() == 0) { return std::make_error_code(std::errc::invalid_argument); }
         try {
             auto & resource = info.getRuntimeMemoryResource();
             auto runtime = details::make_resource_object<Runtime>(resource, info, m_coordinator, Notifier {m_signal});
@@ -111,13 +111,13 @@ public:
     }
     SharedSubmissionPort getSubmissionPort() noexcept
     {
-        auto & endpoint = m_runtime->getSubmissionEndpoint(0);
+        auto & endpoint = m_runtime->getSharedSubmissionEndpoint();
         return SharedSubmissionPort {endpoint, m_domain, endpoint.getPriority()};
     }
     LocalSubmissionPort getSubmissionPort(PortToken token) noexcept
     {
         assert(token.getDomainId() == m_domain);
-        auto & endpoint = m_runtime->getSubmissionEndpoint(token.getIndex() + 1);
+        auto & endpoint = m_runtime->getLocalSubmissionEndpoint(token.getIndex());
         return LocalSubmissionPort {endpoint, token, endpoint.getPriority()};
     }
     OwnerPort getExecutionPort() noexcept { return OwnerPort {*this}; }
@@ -140,7 +140,7 @@ public:
             m_running = true;
         }
         auto ec = this->enableServicesForDriver();
-        if (not ec and not m_coordinator.isStopRequested()) { ec = m_runtime->startWorkers(m_coordinator, launcher); }
+        if (not ec and not m_coordinator.isStopRequested()) { ec = m_runtime->startWorkers(launcher); }
         m_coordinator.reportErrorCode(ec);
         this->driveUntilClosed();
         const std::lock_guard lock {m_lifecycle_mutex};

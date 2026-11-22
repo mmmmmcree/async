@@ -2,6 +2,7 @@
 
 #include <async/core/notify/declarations/concepts.h>
 #include <async/core/context/details/ActivityGate.h>
+#include <async/core/sink/declarations/concepts.h>
 
 #include <atomic>
 #include <cstdint>
@@ -24,13 +25,17 @@ public:
     ContextCoordinator & operator=(const ContextCoordinator &) = delete;
     ContextCoordinator & operator=(ContextCoordinator &&) = delete;
 public:
-    bool beginSubmission() noexcept
+    template <rejecting_sink_c Sink>
+    std::error_code trySubmit(Sink & sink, typename Sink::value_t & record) noexcept
     {
-        if (not m_submissions.tryEnter()) { return false; }
+        if (not m_submissions.tryEnter()) { return std::make_error_code(std::errc::operation_canceled); }
+        // A worker can complete the record before receive() returns.
         m_outstanding.fetch_add(1, std::memory_order_acq_rel);
-        return true;
+        const auto ec = sink.receive(record);
+        if (ec) { this->complete(); }
+        m_submissions.leave();
+        return ec;
     }
-    void endSubmission() noexcept { m_submissions.leave(); }
     void complete() noexcept
     {
         m_outstanding.fetch_sub(1, std::memory_order_acq_rel);

@@ -13,30 +13,28 @@ requires requires(Coordinator & coordinator) {
 class WorkerPool
 {
     using Worker = BasicWorker<Executor, Coordinator, ThreadHandle>;
-    using WorkerList = FixedCapacityList<Worker>;
 public:
     static constexpr StorageRequirements get_storage_requirements(std::size_t count) noexcept
     { return StorageRequirements::for_type<Worker>(count); }
 public:
     ~WorkerPool() noexcept = default;
-    WorkerPool() noexcept = default;
+    template <typename Factory>
+    WorkerPool(std::size_t count, Coordinator & coordinator, std::pmr::memory_resource & resource, Factory make_executor) :
+        m_workers(count, {&resource}), m_coordinator_p(&coordinator)
+    {
+        for (std::size_t index = 0; index < count; ++index) { m_workers.emplace_back(make_executor(index), coordinator); }
+    }
     WorkerPool(const WorkerPool &) = delete;
     WorkerPool(WorkerPool &&) = delete;
     WorkerPool & operator=(const WorkerPool &) = delete;
     WorkerPool & operator=(WorkerPool &&) = delete;
 public:
-    template <typename Factory>
-    void prepare(std::size_t count, Coordinator & coordinator, std::pmr::memory_resource & resource, Factory make_executor)
-    {
-        m_workers = {count, {&resource}};
-        for (std::size_t index = 0; index < count; ++index) { m_workers.emplace_back(make_executor(index), coordinator); }
-    }
     template <thread_launcher_c<ThreadHandle> Launcher>
-    std::error_code start(Coordinator & coordinator, Launcher & launcher) noexcept
+    std::error_code start(Launcher & launcher) noexcept
     {
         for (Worker & worker : m_workers) {
             if (auto ec = worker.start(launcher)) {
-                coordinator.requestStop();
+                m_coordinator_p->requestStop();
                 this->join();
                 return ec;
             }
@@ -45,7 +43,8 @@ public:
     }
     void join() noexcept { for (Worker & worker : m_workers) { worker.join(); } }
 private:
-    WorkerList m_workers;
+    FixedCapacityList<Worker> m_workers;
+    Coordinator * m_coordinator_p;
 };
 
 } // namespace lcf::async::details

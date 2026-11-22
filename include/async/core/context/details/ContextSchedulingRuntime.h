@@ -3,8 +3,8 @@
 #include <async/core/context/ContextInfo.h>
 #include <async/core/context/declarations/concepts.h>
 #include <async/core/context/details/DispatchingExecutor.h>
-#include <async/core/context/details/SubmissionEndpoint.h>
-#include <async/core/context/details/TrackedCompletionSink.h>
+#include <async/core/context/details/sink/SubmissionEndpointSink.h>
+#include <async/core/context/details/sink/TrackedCompletionSink.h>
 #include <async/core/context/details/WorkerPool.h>
 #include <async/core/declarations/structs.h>
 #include <async/core/details/containers/FixedCapacityList.h>
@@ -13,7 +13,6 @@
 #include <async/core/stream/utils/pull_all.h>
 
 #include <algorithm>
-#include <array>
 #include <span>
 #include <utility>
 
@@ -57,16 +56,14 @@ class ContextSchedulingRuntime
         return {info.getPortPriorities().size(), info.getWorkerCount(), info.getDispatcherCount(), info.getTargets().size()};
     }
 public:
-    using submission_endpoint_t = SubmissionEndpoint<SubmissionQueue, Submission, Coordinator>;
+    using submission_endpoint_t = SubmissionEndpointSink<Submission, Coordinator>;
 private:
     // Every priority has one queue per input endpoint, in the same endpoint order.
-    using PriorityIndices = std::make_index_sequence<k_priority_count>;
-    template <typename Band, typename Queue, std::size_t... Indices, typename... Args>
-    static std::array<Band, k_priority_count> make_priority_bands(std::span<Queue *> inputs,
-        std::index_sequence<Indices...>, Args... args)
+    template <typename Queue>
+    static std::span<Queue *> inputs_for_priority(std::span<Queue *> inputs, Priority priority) noexcept
     {
         const auto band_size = inputs.size() / k_priority_count;
-        return {Band {inputs.subspan(Indices * band_size, band_size), args...}...};
+        return inputs.subspan(static_cast<std::size_t>(priority) * band_size, band_size);
     }
 
     class ExecutionComponent
@@ -74,8 +71,8 @@ private:
     public:
         ~ExecutionComponent() noexcept = default;
         ExecutionComponent(std::span<ExecutionQueue *> queues, std::size_t local, Coordinator & coordinator) :
-            m_bands(make_priority_bands<ExecutionBand>(queues, PriorityIndices {}, local)),
-            m_stream(m_bands), m_executor(m_stream, Completion {Execute {}, coordinator}) {}
+            m_stream([=](Priority priority) { return ExecutionBand {inputs_for_priority(queues, priority), local}; }),
+            m_executor(m_stream, Completion {Execute {}, coordinator}) {}
         ExecutionComponent(const ExecutionComponent &) = delete;
         ExecutionComponent(ExecutionComponent &&) = delete;
         ExecutionComponent & operator=(const ExecutionComponent &) = delete;
@@ -83,7 +80,6 @@ private:
     public:
         ExecutionReport executeOne() noexcept { return m_executor.executeOne(); }
     private:
-        std::array<ExecutionBand, k_priority_count> m_bands;
         ExecutionStream m_stream;
         Executor m_executor;
     };
@@ -94,8 +90,8 @@ private:
         ~DispatchComponent() noexcept = default;
         DispatchComponent(std::span<SubmissionQueue *> inputs, std::span<ExecutionTarget *> targets,
             std::span<ExecutionTarget> shared_targets) :
-            m_bands(make_priority_bands<RequestBand>(inputs, PriorityIndices {})),
-            m_stream(m_bands), m_dispatcher(m_stream, DispatchSink {targets, shared_targets}) {}
+            m_stream([=](Priority priority) { return RequestBand {inputs_for_priority(inputs, priority)}; }),
+            m_dispatcher(m_stream, DispatchSink {targets, shared_targets}) {}
         DispatchComponent(const DispatchComponent &) = delete;
         DispatchComponent(DispatchComponent &&) = delete;
         DispatchComponent & operator=(const DispatchComponent &) = delete;
@@ -107,7 +103,6 @@ private:
             for (Record & record : utils::pull_all(m_stream)) { sink.receive(record); }
         }
     private:
-        std::array<RequestBand, k_priority_count> m_bands;
         RequestStream m_stream;
         Dispatcher m_dispatcher;
     };
@@ -138,12 +133,13 @@ public:
     ContextSchedulingRuntime & operator=(const ContextSchedulingRuntime &) = delete;
     ContextSchedulingRuntime & operator=(ContextSchedulingRuntime &&) = delete;
 public:
-    submission_endpoint_t & getSubmissionEndpoint(std::size_t index) noexcept { return m_submissions[index]; }
+    submission_endpoint_t & getSharedSubmissionEndpoint() noexcept { return m_submissions.front(); }
+    submission_endpoint_t & getLocalSubmissionEndpoint(std::size_t port) noexcept { return m_submissions[port + 1]; }
     ExecutionReport executeOne() noexcept { return m_owner_executor.executeOne(); }
     ExecutionReport executeOne(std::size_t port) noexcept
     { return std::span {m_executors}.last(m_local_targets.size())[port].executeOne(); }
     template <thread_launcher_c<typename Components::thread_handle_t> Launcher>
-    std::error_code startWorkers(Coordinator & coordinator, Launcher & launcher) noexcept { return m_workers.start(coordinator, launcher); }
+    std::error_code startWorkers(Launcher & launcher) noexcept { return m_workers.start(launcher); }
     void joinWorkers() noexcept { m_workers.join(); }
     void cancelRemaining() noexcept
     {
@@ -160,12 +156,10 @@ private:
         m_shared_targets(counts.getSharedTargetCount(), {&resource}), m_request_inputs(counts.getRequestInputCount(), {&resource}),
         m_execution_inputs(counts.getExecutionInputCount(), {&resource}), m_scheduler_targets(counts.m_scheduler_targets, {&resource}),
         m_dispatchers(counts.m_dispatchers, {&resource}), m_executors(counts.getExecutorCount(), {&resource}),
-        m_owner_executor(this->assemble(info, coordinator, notifier))
-    {
-        m_workers.prepare(counts.m_workers, coordinator, info.getWorkerMemoryResource(), [this](std::size_t index) {
+        m_owner_executor(this->assemble(info, coordinator, notifier)),
+        m_workers(counts.m_workers, coordinator, info.getWorkerMemoryResource(), [this](std::size_t index) {
             return SharedExecutor {m_dispatchers, m_executors[index + 1]};
-        });
-    }
+        }) {}
     SharedExecutor assemble(const ContextInfo & info, Coordinator & coordinator, Notifier notifier)
     {
         m_submissions.emplace_back(info.getSharedPortPriority(), notifier, coordinator);

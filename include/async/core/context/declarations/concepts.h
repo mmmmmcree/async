@@ -1,11 +1,11 @@
 #pragma once
 
 #include <async/core/context/details/ContextCoordinator.h>
-#include <async/core/context/details/TrackedCompletionSink.h>
-#include <async/core/context/details/DispatchRequestSink.h>
-#include <async/core/context/details/DispatchRequestStream.h>
-#include <async/core/context/details/PriorityStream.h>
-#include <async/core/context/details/WorkStealingStream.h>
+#include <async/core/context/details/sink/TrackedCompletionSink.h>
+#include <async/core/context/details/sink/DispatchRequestSink.h>
+#include <async/core/context/details/stream/DispatchRequestStream.h>
+#include <async/core/context/details/stream/PriorityStream.h>
+#include <async/core/context/details/stream/WorkStealingStream.h>
 #include <async/core/driver/dispatcher/declarations/concepts.h>
 #include <async/core/notify/EventPumpSignal.h>
 #include <async/core/notify/SemaphoreEvent.h>
