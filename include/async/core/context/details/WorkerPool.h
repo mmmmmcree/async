@@ -42,6 +42,7 @@ public:
         return {};
     }
     void join() noexcept { for (Worker & worker : m_workers) { worker.join(); } }
+    bool empty() const noexcept { return m_workers.empty(); }
 private:
     FixedCapacityList<Worker> m_workers;
     Coordinator * m_coordinator_p;

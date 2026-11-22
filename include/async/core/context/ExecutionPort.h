@@ -22,7 +22,7 @@ public:
 public:
     ExecutionReport executeOne() noexcept
     {
-        if constexpr (is_owner) { return m_context_p->executeOne(); }
+        if constexpr (is_owner) { return m_context_p->stepOwner(true); }
         else { return m_context_p->executeOne(m_index); }
     }
     ExecutionReport waitAndExecuteOne(std::stop_token stop = {}) noexcept
@@ -34,9 +34,8 @@ public:
             const ExecutionReport report = this->executeOne();
             if (report.getExecutedCount() or report.isStopped() or report.isFailed()) { return report; }
             if (report.isSucceeded()) { continue; }
-            if constexpr (is_owner) {
-                if (const auto ec = m_context_p->waitForEvents()) { return ExecutionReport::make_from_error_code(ec); }
-            } else { m_context_p->m_signal.wait(observed); }
+            if constexpr (is_owner) { m_context_p->waitForWork(); }
+            else { m_context_p->m_signal.wait(observed); }
         }
     }
 private:

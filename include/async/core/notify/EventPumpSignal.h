@@ -23,6 +23,7 @@ public:
 public:
     observation_t observe() const noexcept { return m_signal.observe(); }
     void wait(observation_t observed) const noexcept { m_signal.wait(observed); }
+    AtomicSequenceSignal & getSequenceSignal() noexcept { return m_signal; }
     void notifyOne() noexcept { m_signal.notifyOne(); m_event_pump_p->wake(); }
     void notifyAll() noexcept { m_signal.notifyAll(); m_event_pump_p->wake(); }
 private:

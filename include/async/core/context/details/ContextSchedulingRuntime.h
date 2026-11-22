@@ -18,7 +18,7 @@
 
 namespace lcf::async::details {
 
-template <typename Components, typename Coordinator, notify::notifier_c Notifier>
+template <typename Components, typename Coordinator, notify::notifier_c Notifier, typename Services>
 class ContextSchedulingRuntime
 {
     using Record = typename Components::record_t;
@@ -107,7 +107,25 @@ private:
         Dispatcher m_dispatcher;
     };
     using SharedExecutor = DispatchingExecutor<DispatchComponent, ExecutionComponent, policy::RoundRobin>;
-    using Pool = WorkerPool<SharedExecutor, Coordinator, typename Components::thread_handle_t>;
+    class WorkerExecutor
+    {
+    public:
+        WorkerExecutor(SharedExecutor executor, Services & services) :
+            m_executor(std::move(executor)), m_services_p(&services) {}
+        ExecutionReport executeOne() noexcept
+        {
+            const auto execution = m_executor.executeOne();
+            if (execution.isFailed() or execution.isStopped()) { return execution; }
+            const auto service_ec = m_services_p->driveSharedOne();
+            if (service_ec == errc::no_work) { return execution; }
+            const auto executed = execution.getExecutedCount();
+            return service_ec ? ExecutionReport::make_from_error_code(service_ec, executed) : ExecutionReport::make_from_succeeded(executed);
+        }
+    private:
+        SharedExecutor m_executor;
+        Services * m_services_p;
+    };
+    using Pool = WorkerPool<WorkerExecutor, Coordinator, typename Components::thread_handle_t>;
 public:
     static StorageRequirements get_storage_requirements(const ContextInfo & info) noexcept
     {
@@ -126,8 +144,8 @@ public:
 public:
     ~ContextSchedulingRuntime() noexcept = default;
     ContextSchedulingRuntime() = delete;
-    ContextSchedulingRuntime(const ContextInfo & info, Coordinator & coordinator, Notifier notifier) :
-        ContextSchedulingRuntime(info, coordinator, notifier, get_storage_counts(info), info.getRuntimeMemoryResource()) {}
+    ContextSchedulingRuntime(const ContextInfo & info, Coordinator & coordinator, Notifier notifier, Services & services) :
+        ContextSchedulingRuntime(info, coordinator, notifier, services, get_storage_counts(info), info.getRuntimeMemoryResource()) {}
     ContextSchedulingRuntime(const ContextSchedulingRuntime &) = delete;
     ContextSchedulingRuntime(ContextSchedulingRuntime &&) = delete;
     ContextSchedulingRuntime & operator=(const ContextSchedulingRuntime &) = delete;
@@ -138,6 +156,7 @@ public:
     ExecutionReport executeOne() noexcept { return m_owner_executor.executeOne(); }
     ExecutionReport executeOne(std::size_t port) noexcept
     { return std::span {m_executors}.last(m_local_targets.size())[port].executeOne(); }
+    bool hasWorkers() const noexcept { return not m_workers.empty(); }
     template <thread_launcher_c<typename Components::thread_handle_t> Launcher>
     std::error_code startWorkers(Launcher & launcher) noexcept { return m_workers.start(launcher); }
     void joinWorkers() noexcept { m_workers.join(); }
@@ -149,7 +168,7 @@ public:
         }
     }
 private:
-    ContextSchedulingRuntime(const ContextInfo & info, Coordinator & coordinator, Notifier notifier,
+    ContextSchedulingRuntime(const ContextInfo & info, Coordinator & coordinator, Notifier notifier, Services & services,
         StorageCounts counts, std::pmr::memory_resource & resource) :
         m_cancellation(Cancel {}, coordinator),
         m_submissions(counts.m_ports + 1, {&resource}), m_local_targets(counts.m_ports, {&resource}),
@@ -157,8 +176,8 @@ private:
         m_execution_inputs(counts.getExecutionInputCount(), {&resource}), m_scheduler_targets(counts.m_scheduler_targets, {&resource}),
         m_dispatchers(counts.m_dispatchers, {&resource}), m_executors(counts.getExecutorCount(), {&resource}),
         m_owner_executor(this->assemble(info, coordinator, notifier)),
-        m_workers(counts.m_workers, coordinator, info.getWorkerMemoryResource(), [this](std::size_t index) {
-            return SharedExecutor {m_dispatchers, m_executors[index + 1]};
+        m_workers(counts.m_workers, coordinator, info.getWorkerMemoryResource(), [this, &services](std::size_t index) {
+            return WorkerExecutor {SharedExecutor {m_dispatchers, m_executors[index + 1]}, services};
         }) {}
     SharedExecutor assemble(const ContextInfo & info, Coordinator & coordinator, Notifier notifier)
     {

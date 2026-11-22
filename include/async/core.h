@@ -10,7 +10,6 @@
 #include <async/core/notify/SignalNotifier.h>
 #include <async/core/notify/NoopNotifier.h>
 #include <async/core/queue/declarations/concepts.h>
-#include <async/core/queue/AnyQueueConsumerRef.h>
 #include <async/core/queue/intrusive/Queue.h>
 #include <async/core/queue/intrusive/mpmc/Queue.h>
 #include <async/core/queue/intrusive/spmc/Queue.h>
@@ -53,6 +52,7 @@
 #include <async/core/context/ContextInfo.h>
 #include <async/core/context/SubmissionPort.h>
 #include <async/core/context/ExecutionPort.h>
+#include <async/core/operation/SpawnHandle.h>
 #include <async/core/context/BasicContext.h>
 #include <async/core/driver/DriverHandle.h>
 #include <async/core/driver/utils/drive_one.h>

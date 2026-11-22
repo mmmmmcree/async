@@ -4,7 +4,6 @@
 #include <format>
 #include <iostream>
 #include <memory_resource>
-#include <optional>
 #include <semaphore>
 #include <stop_token>
 #include <thread>
@@ -13,35 +12,6 @@
 namespace async = lcf::async;
 namespace ex = async::exec;
 using namespace std::chrono_literals;
-
-template <async::operation_state_c Operation>
-class OneShotTimer
-{
-public:
-    ~OneShotTimer() noexcept = default;
-    OneShotTimer() = delete;
-    explicit OneShotTimer(Operation & operation) noexcept : m_operation_p(&operation) {}
-    OneShotTimer(const OneShotTimer &) = delete;
-    OneShotTimer(OneShotTimer &&) = delete;
-    OneShotTimer & operator=(const OneShotTimer &) = delete;
-    OneShotTimer & operator=(OneShotTimer &&) = delete;
-    std::error_code start(async::ServiceHandle handle) noexcept
-    {
-        m_handle = handle;
-        handle.wakeAfter(20ms);
-        return {};
-    }
-    std::error_code driveOne() noexcept
-    {
-        ex::start(*m_operation_p);
-        m_handle->notifyStopped();
-        return {};
-    }
-    void requestStop() noexcept { m_handle->notifyStopped(); }
-private:
-    Operation * m_operation_p;
-    std::optional<async::ServiceHandle> m_handle;
-};
 
 class MergeReceiver
 {
@@ -75,7 +45,7 @@ int main()
     std::pmr::monotonic_buffer_resource memory {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     async::Context context;
     async::ContextInfo info;
-    info.setMemoryResources(memory, memory).setWorkerCount(2).setDispatcherCount(2).setServiceCapacity(1);
+    info.setMemoryResources(memory, memory).setWorkerCount(2).setDispatcherCount(2);
     const auto caller = info.addPort(async::Priority::eHigh);
     const auto shared = info.addSharedScheduler();
     if (const auto ec = context.create(std::move(info))) { std::cerr << ec.message() << '\n'; return 1; }
@@ -104,8 +74,7 @@ int main()
     std::thread::id merge_thread;
     std::stop_source done;
     auto operation = ex::connect(std::move(graph), MergeReceiver {sum, merge_thread, done});
-    OneShotTimer timer {operation};
-    if (const auto ec = context.registerService(timer)) { std::cerr << ec.message() << '\n'; return 1; }
+    ex::start(operation);
 
     std::error_code run_ec;
     std::thread driver {[&] { run_ec = context.run(); }};
