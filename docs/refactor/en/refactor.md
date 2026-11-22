@@ -2,8 +2,6 @@
 
 [简体中文](../zh/refactor.md)
 
-
-
 This proposal records the planned interfaces and migration order. Source links in the diagrams point to the current implementation and show where each responsibility lives today.
 
 ## Directories and component boundaries
@@ -17,15 +15,15 @@ flowchart TB
     %% id: runtime-boundaries
     accTitle: Runtime components and shared foundations
     host["Host<br/>Chooses how to drive both sides"]
-    ready["runtime<br/>ReadyEventStream"]
-    operation["runtime<br/>OperationContext"]
+    event["EventContext<br/>ReadyEventStream"]
+    operation["OperationContext<br/>SubmissionSink"]
     core["core<br/>Protocols, notifications, and scheduling primitives"]
     queue["queue<br/>Queue protocols, implementations, and algorithms"]
-    host -->|Drives behaviors| ready
+    host -->|Drives behaviors| event
     host -->|Drives operations| operation
-    ready --> core
+    event --> core
     operation --> core
-    ready --> queue
+    event --> queue
     operation --> queue
     core --> queue
 ```
@@ -45,13 +43,14 @@ flowchart TB
 - [`services_sandbox.cpp`](../../../tests/sandbox/services_sandbox.cpp)
 - [`sink_c / rejecting_sink_c`](../../../include/async/core/sink/declarations/concepts.h)
 - [`stream_c`](../../../include/async/core/stream/declarations/concepts.h)
+- [`SubmissionSink`](../../../include/async/core/sink/SubmissionSink.h)
 
 </details>
 <!-- /docs-builder:refs -->
 
 - `async/queue` contains queue protocols, intrusive and non-intrusive implementations, and algorithms for enqueueing, claiming, and draining records. The `work_queue_c` family stays in `core` because it requires executable elements. Preserve the existing namespaces and remove the queue headers' dependency on `core/details` during the move.
 - `async/core` provides reusable streams, sinks, notifiers, dispatchers, and executors. Assembly, registration, and shutdown tied to a runtime instance belong in `async/runtime`.
-- In `async/runtime`, `ReadyEventStream` maintains ready behavior records and `OperationContext` assembles dispatchers, workers, and ports. The first version places the existing `SpawnHandle` and its allocation and completion machinery here. The host connects the two components by passing handles.
+- In `async/runtime`, `EventContext` and `OperationContext` are peer lifetime boundaries. `EventContext` manages source and behavior registration, timers, and stopping, and makes ready records available through its `ReadyEventStream`. `OperationContext` assembles dispatchers, workers, and ports, accepts scheduling records through its `SubmissionSink`, and manages allocation and completion for managed operations. The host composes the two contexts, chooses how to drive them, and handles platform waits.
 - `async/execution` continues to provide the sender/receiver interface. The runtime uses the existing scheduler and completion protocols.
 
 ## Readiness and operation submission
@@ -65,11 +64,12 @@ flowchart TB
     %% id: readiness-and-submission
     accTitle: File change, managed start, and local completion
     source["FileWatcher adapter<br/>Platform readiness and report retrieval"]
-    ready["ReadyEventStream<br/>Publishes claimable ready records"]
+    ready["EventContext<br/>ReadyEventStream"]
     behavior["EventBehavior<br/>The host calls driveOne once"]
     caller["Direct caller"]
     spawn["SpawnHandle<br/>Managed start"]
     scheduler["SchedulerHandle<br/>Scheduling entry point"]
+    submission["SubmissionSink<br/>Enqueues scheduling records"]
     context["OperationContext<br/>Dispatcher, workers, and local port"]
     receiver["Final receiver<br/>Local port drives the success path"]
     source -->|Report and readiness| ready
@@ -77,8 +77,9 @@ flowchart TB
     behavior -->|Submits a sender| spawn
     caller --> spawn
     caller -->|connect / start| scheduler
-    spawn -->|Tracks managed state| context
-    scheduler -->|Submits a scheduling record| context
+    spawn -->|Chain schedules work| submission
+    scheduler -->|Submits a record| submission
+    submission --> context
     context -->|Runs continuation| receiver
 ```
 
@@ -97,18 +98,22 @@ flowchart TB
 - [`ServiceHost`](../../../include/async/core/service/ServiceHost.h)
 - [`services_sandbox.cpp`](../../../tests/sandbox/services_sandbox.cpp)
 - [`SpawnHandle`](../../../include/async/core/operation/SpawnHandle.h)
+- [`SubmissionEndpointSink`](../../../include/async/core/context/details/sink/SubmissionEndpointSink.h)
 - [`SubmissionPort`](../../../include/async/core/context/SubmissionPort.h)
+- [`SubmissionSink`](../../../include/async/core/sink/SubmissionSink.h)
 
 </details>
 <!-- /docs-builder:refs -->
 
-`ReadyEventStream` provides nonblocking `pullOne()` and `isEmpty()`. Platform readiness, an expired timer, or a software `notifyReady()` can make a behavior ready. After claiming a record, the host or a small driver calls that behavior's `driveOne()`. Steps for a single behavior run serially. A notification received during a step marks the behavior ready for another step. This also applies to notifications from synchronous completion callbacks.
+`EventContext` turns platform readiness, expired timers, and software `notifyReady()` calls into ready behavior records. Its `ReadyEventStream` provides nonblocking `pullOne()` and `isEmpty()`. After claiming a record, the host or a small driver calls that behavior's `driveOne()`. Steps for a single behavior run serially. A notification received during a step marks the behavior ready for another step. This also applies to notifications from synchronous completion callbacks.
 
-`EventBehavior` receives two capabilities in `start(EventBehaviorHandle, SpawnHandle)`. The first supports `notifyReady()`, `wakeAt()`, and reporting that the behavior has stopped. The second starts zero or more operations. A completion callback can resume a paced behavior. The callback can run synchronously before `spawn()` returns or on another completion thread. A behavior that allows one operation in flight sets its flag before calling `spawn()` and clears it if the start fails.
+`EventContext` calls `EventBehavior::start(EventBehaviorHandle, SpawnHandle)` with its behavior handle and a spawn handle from `OperationContext`. The first supports `notifyReady()`, `wakeAt()`, and reporting that the behavior has stopped. The second can start zero or more operations in one behavior step. A completion callback can resume a paced behavior. The callback can run synchronously before `spawn()` returns or on another completion thread. A behavior that allows one operation in flight sets its flag before calling `spawn()` and clears it if the start fails.
 
-The platform watcher supplies a native readiness source and a nonblocking read. The adapter registers the source and stores or delivers reports. The Windows sandbox watcher reports that a directory changed, so repeated readiness notifications can coalesce. A behavior that needs individual changes or file paths uses the records supplied by the event source. The adapter handles platform-specific reads, rearming, and waits that already consumed a signal.
+The platform watcher supplies a native readiness source and a nonblocking read. The adapter registers the source with `EventContext` and stores or delivers reports. The Windows sandbox watcher reports that a directory changed, so repeated readiness notifications can coalesce. A behavior that needs individual changes or file paths uses the records supplied by the event source. The adapter handles platform-specific reads, rearming, and waits that already consumed a signal.
 
-`OperationContext` provides `SpawnHandle`, `SubmissionPort`, and `ExecutionPort`. Dispatchers route scheduling records to shared or local execution queues. With zero workers, the host advances shared work. The caller selects the thread that drives each local port serially. On success, the file-counting chain uses `continues_on(local_scheduler)` to print the result through the local port.
+When a chain uses a scheduler, it produces a scheduling record that goes through the submission endpoint to `SubmissionSink::receive()`. The sink enqueues the record by priority and wakes the execution side. Callers using `SchedulerHandle` with their own `connect/start` use the same internal submission path.
+
+`OperationContext` provides `SpawnHandle`, `SubmissionPort`, and `ExecutionPort`. Dispatchers route accepted scheduling records to shared or local execution queues. With zero workers, the host advances shared work. The caller selects the thread that drives each local port serially. On success, the file-counting chain uses `continues_on(local_scheduler)` to print the result through the local port.
 
 ## Progress and waiting
 
@@ -128,9 +133,9 @@ The host chooses the threading policy. The split removes the current call to `dr
 flowchart TB
     %% id: shutdown
     accTitle: Shutdown across the event and execution components
-    stop["Host requests behavior stop"]
+    stop["Host asks EventContext to stop behaviors"]
     progress["Host keeps both sides moving<br/>Behaviors finish cleanup"]
-    seal["Close managed starts<br/>Direct callers finish submitting"]
+    seal["OperationContext closes managed starts<br/>Direct callers finish submitting"]
     drain["Advance active chains and local ports<br/>Keep external completion paths live"]
     release["Stop execution and release resources<br/>Release registrations and behaviors last"]
     stop --> progress
@@ -156,7 +161,7 @@ flowchart TB
 </details>
 <!-- /docs-builder:refs -->
 
-During graceful shutdown, the host requests behavior stop and keeps both sides moving so behaviors can submit cleanup work. Once they finish producing work, the host closes managed starts and continues to process continuations of active chains. Chains that need platform events to complete or cancel keep their completion paths live during this period. Registrations, behaviors, and objects referenced by callbacks remain alive until those callbacks return. A single-threaded host advances these phases with the same step functions used during normal operation.
+During graceful shutdown, the host asks `EventContext` to stop its behaviors and keeps both sides moving so behaviors can submit cleanup work. Once they finish producing work, `OperationContext` closes managed starts and continues to process continuations of active chains. Chains that need platform events to complete or cancel keep their completion paths live during this period. Registrations, behaviors, and objects referenced by callbacks remain alive until those callbacks return. A single-threaded host advances these phases with the same step functions used during normal operation.
 
 After `spawn()` accepts an operation, its active count covers the final receiver, state reclamation, and `onComplete`. The callback can request stop. A synchronous drain from that callback would wait for the callback itself to return. Callers that use `connect/start` directly own the state and coordinate when to stop submitting. The execution side can count the scheduling records accepted from those callers. The full chain can still be waiting for an external event between two submissions.
 
@@ -165,6 +170,6 @@ During forced shutdown, the execution side closes admission and cancels queued r
 ## Migration and acceptance
 
 1. Move the queue headers and generic constraints, then update includes and exports. Verify standalone queue headers in both header and module builds.
-2. Extract `OperationContext` from the current context and move the ports, workers, submission, and managed-operation shutdown. Verify that direct `SchedulerHandle` calls still work and that the host can advance shared work with zero workers.
-3. Extract readiness and timers from `ServiceHost` into `ReadyEventStream` and `EventBehaviorHandle`. Remove the worker's direct call into services. Verify idle waiting, coalesced notifications, notifications during a step, and timer deadlines that move earlier.
+2. Extract `OperationContext` from the current context and move the ports, workers, assembly of `SubmissionSink`, and managed-operation shutdown. Verify that direct `SchedulerHandle` calls still work and that the host can advance shared work with zero workers.
+3. Extract registration, timer, and stop logic from `ServiceHost` into `EventContext` with its `ReadyEventStream` and `EventBehaviorHandle`. Remove the worker's direct call into services. Verify idle waiting, coalesced notifications, notifications during a step, and timer deadlines that move earlier.
 4. Migrate `services_sandbox.cpp` and demonstrate a 500 ms heartbeat and two file counts. Cover zero and multiple workers, caller-driven local ports, optional pacing, completion of both counting chains, and continuations needed during shutdown. Use sustained submissions, concurrent wakeups, and synchronous completions to check that both sides continue to make progress and shut down.

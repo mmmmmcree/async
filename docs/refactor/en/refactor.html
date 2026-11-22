@@ -94,7 +94,7 @@
       <div class="graph-nodes"></div>
     </div>
   </div>
-  <script type="application/json" class="graph-data">{"nodes":["Host\nChooses how to drive both sides","runtime\nReadyEventStream","runtime\nOperationContext","core\nProtocols, notifications, and scheduling primitives","queue\nQueue protocols, implementations, and algorithms"],"edges":["Drives behaviors","Drives operations","","","","",""]}</script>
+  <script type="application/json" class="graph-data">{"nodes":["Host\nChooses how to drive both sides","EventContext\nReadyEventStream","OperationContext\nSubmissionSink","core\nProtocols, notifications, and scheduling primitives","queue\nQueue protocols, implementations, and algorithms"],"edges":["Drives behaviors","Drives operations","","","","",""]}</script>
 </figure>
 <div class="diagram-details"></div>
 </div>
@@ -104,7 +104,7 @@
 <ul>
 <li><code>async/queue</code> contains queue protocols, intrusive and non-intrusive implementations, and algorithms for enqueueing, claiming, and draining records. The <code>work_queue_c</code> family stays in <code>core</code> because it requires executable elements. Preserve the existing namespaces and remove the queue headers' dependency on <code>core/details</code> during the move.</li>
 <li><code>async/core</code> provides reusable streams, sinks, notifiers, dispatchers, and executors. Assembly, registration, and shutdown tied to a runtime instance belong in <code>async/runtime</code>.</li>
-<li>In <code>async/runtime</code>, <code>ReadyEventStream</code> maintains ready behavior records and <code>OperationContext</code> assembles dispatchers, workers, and ports. The first version places the existing <code>SpawnHandle</code> and its allocation and completion machinery here. The host connects the two components by passing handles.</li>
+<li>In <code>async/runtime</code>, <code>EventContext</code> and <code>OperationContext</code> are peer lifetime boundaries. <code>EventContext</code> manages source and behavior registration, timers, and stopping, and makes ready records available through its <code>ReadyEventStream</code>. <code>OperationContext</code> assembles dispatchers, workers, and ports, accepts scheduling records through its <code>SubmissionSink</code>, and manages allocation and completion for managed operations. The host composes the two contexts, chooses how to drive them, and handles platform waits.</li>
 <li><code>async/execution</code> continues to provide the sender/receiver interface. The runtime uses the existing scheduler and completion protocols.</li>
 </ul>
 </div>
@@ -115,22 +115,23 @@
 <figure class="diagram" id="diagram-readiness-and-submission" aria-labelledby="diagram-readiness-and-submission-label">
   <figcaption><span id="diagram-readiness-and-submission-label">File change, managed start, and local completion</span><span class="diagram-tools"></span></figcaption>
   <div class="diagram-viewport">
-    <div class="diagram-view" style="--diagram-height:441px">
+    <div class="diagram-view" style="--diagram-height:468px">
       <div class="graph-canvas" aria-hidden="true"></div>
       <div class="graph-nodes"></div>
     </div>
   </div>
-  <script type="application/json" class="graph-data">{"nodes":["FileWatcher adapter\nPlatform readiness and report retrieval","ReadyEventStream\nPublishes claimable ready records","EventBehavior\nThe host calls driveOne once","Direct caller","SpawnHandle\nManaged start","SchedulerHandle\nScheduling entry point","OperationContext\nDispatcher, workers, and local port","Final receiver\nLocal port drives the success path"],"edges":["Report and readiness","Host claims a ready record","Submits a sender","","connect / start","Tracks managed state","Submits a scheduling record","Runs continuation"]}</script>
+  <script type="application/json" class="graph-data">{"nodes":["FileWatcher adapter\nPlatform readiness and report retrieval","EventContext\nReadyEventStream","EventBehavior\nThe host calls driveOne once","Direct caller","SpawnHandle\nManaged start","SchedulerHandle\nScheduling entry point","SubmissionSink\nEnqueues scheduling records","OperationContext\nDispatcher, workers, and local port","Final receiver\nLocal port drives the success path"],"edges":["Report and readiness","Host claims a ready record","Submits a sender","","connect / start","Chain schedules work","Submits a record","","Runs continuation"]}</script>
 </figure>
 <div class="diagram-details"></div>
 </div>
 <section class="diagram-reading" aria-labelledby="diagram-readiness-and-submission-notes">
   <h3 id="diagram-readiness-and-submission-notes">From a file change to a local receiver</h3><div class="diagram-prose">
 
-<p><code>ReadyEventStream</code> provides nonblocking <code>pullOne()</code> and <code>isEmpty()</code>. Platform readiness, an expired timer, or a software <code>notifyReady()</code> can make a behavior ready. After claiming a record, the host or a small driver calls that behavior's <code>driveOne()</code>. Steps for a single behavior run serially. A notification received during a step marks the behavior ready for another step. This also applies to notifications from synchronous completion callbacks.</p>
-<p><code>EventBehavior</code> receives two capabilities in <code>start(EventBehaviorHandle, SpawnHandle)</code>. The first supports <code>notifyReady()</code>, <code>wakeAt()</code>, and reporting that the behavior has stopped. The second starts zero or more operations. A completion callback can resume a paced behavior. The callback can run synchronously before <code>spawn()</code> returns or on another completion thread. A behavior that allows one operation in flight sets its flag before calling <code>spawn()</code> and clears it if the start fails.</p>
-<p>The platform watcher supplies a native readiness source and a nonblocking read. The adapter registers the source and stores or delivers reports. The Windows sandbox watcher reports that a directory changed, so repeated readiness notifications can coalesce. A behavior that needs individual changes or file paths uses the records supplied by the event source. The adapter handles platform-specific reads, rearming, and waits that already consumed a signal.</p>
-<p><code>OperationContext</code> provides <code>SpawnHandle</code>, <code>SubmissionPort</code>, and <code>ExecutionPort</code>. Dispatchers route scheduling records to shared or local execution queues. With zero workers, the host advances shared work. The caller selects the thread that drives each local port serially. On success, the file-counting chain uses <code>continues_on(local_scheduler)</code> to print the result through the local port.</p>
+<p><code>EventContext</code> turns platform readiness, expired timers, and software <code>notifyReady()</code> calls into ready behavior records. Its <code>ReadyEventStream</code> provides nonblocking <code>pullOne()</code> and <code>isEmpty()</code>. After claiming a record, the host or a small driver calls that behavior's <code>driveOne()</code>. Steps for a single behavior run serially. A notification received during a step marks the behavior ready for another step. This also applies to notifications from synchronous completion callbacks.</p>
+<p><code>EventContext</code> calls <code>EventBehavior::start(EventBehaviorHandle, SpawnHandle)</code> with its behavior handle and a spawn handle from <code>OperationContext</code>. The first supports <code>notifyReady()</code>, <code>wakeAt()</code>, and reporting that the behavior has stopped. The second can start zero or more operations in one behavior step. A completion callback can resume a paced behavior. The callback can run synchronously before <code>spawn()</code> returns or on another completion thread. A behavior that allows one operation in flight sets its flag before calling <code>spawn()</code> and clears it if the start fails.</p>
+<p>The platform watcher supplies a native readiness source and a nonblocking read. The adapter registers the source with <code>EventContext</code> and stores or delivers reports. The Windows sandbox watcher reports that a directory changed, so repeated readiness notifications can coalesce. A behavior that needs individual changes or file paths uses the records supplied by the event source. The adapter handles platform-specific reads, rearming, and waits that already consumed a signal.</p>
+<p>When a chain uses a scheduler, it produces a scheduling record that goes through the submission endpoint to <code>SubmissionSink::receive()</code>. The sink enqueues the record by priority and wakes the execution side. Callers using <code>SchedulerHandle</code> with their own <code>connect/start</code> use the same internal submission path.</p>
+<p><code>OperationContext</code> provides <code>SpawnHandle</code>, <code>SubmissionPort</code>, and <code>ExecutionPort</code>. Dispatchers route accepted scheduling records to shared or local execution queues. With zero workers, the host advances shared work. The caller selects the thread that drives each local port serially. On success, the file-counting chain uses <code>continues_on(local_scheduler)</code> to print the result through the local port.</p>
 </div>
 </section>
 </div></section><section class="doc-section" aria-labelledby="section-3"><h2 id="section-3">Progress and waiting</h2>
@@ -148,14 +149,14 @@
       <div class="graph-nodes"></div>
     </div>
   </div>
-  <script type="application/json" class="graph-data">{"nodes":["Host requests behavior stop","Host keeps both sides moving\nBehaviors finish cleanup","Close managed starts\nDirect callers finish submitting","Advance active chains and local ports\nKeep external completion paths live","Stop execution and release resources\nRelease registrations and behaviors last"],"edges":["","Behaviors stop producing work","","Records and callbacks finish"]}</script>
+  <script type="application/json" class="graph-data">{"nodes":["Host asks EventContext to stop behaviors","Host keeps both sides moving\nBehaviors finish cleanup","OperationContext closes managed starts\nDirect callers finish submitting","Advance active chains and local ports\nKeep external completion paths live","Stop execution and release resources\nRelease registrations and behaviors last"],"edges":["","Behaviors stop producing work","","Records and callbacks finish"]}</script>
 </figure>
 <div class="diagram-details"></div>
 </div>
 <section class="diagram-reading" aria-labelledby="diagram-shutdown-notes">
   <h3 id="diagram-shutdown-notes">Both sides make progress during shutdown</h3><div class="diagram-prose">
 
-<p>During graceful shutdown, the host requests behavior stop and keeps both sides moving so behaviors can submit cleanup work. Once they finish producing work, the host closes managed starts and continues to process continuations of active chains. Chains that need platform events to complete or cancel keep their completion paths live during this period. Registrations, behaviors, and objects referenced by callbacks remain alive until those callbacks return. A single-threaded host advances these phases with the same step functions used during normal operation.</p>
+<p>During graceful shutdown, the host asks <code>EventContext</code> to stop its behaviors and keeps both sides moving so behaviors can submit cleanup work. Once they finish producing work, <code>OperationContext</code> closes managed starts and continues to process continuations of active chains. Chains that need platform events to complete or cancel keep their completion paths live during this period. Registrations, behaviors, and objects referenced by callbacks remain alive until those callbacks return. A single-threaded host advances these phases with the same step functions used during normal operation.</p>
 <p>After <code>spawn()</code> accepts an operation, its active count covers the final receiver, state reclamation, and <code>onComplete</code>. The callback can request stop. A synchronous drain from that callback would wait for the callback itself to return. Callers that use <code>connect/start</code> directly own the state and coordinate when to stop submitting. The execution side can count the scheduling records accepted from those callers. The full chain can still be waiting for an external event between two submissions.</p>
 <p>During forced shutdown, the execution side closes admission and cancels queued records that have yet to execute. Active work held by an external source completes through that source's completion or cancellation path. Shutdown is complete when accepted records and managed callbacks have finished.</p>
 </div>
@@ -163,8 +164,8 @@
 </div></section><section class="doc-section" aria-labelledby="section-5"><h2 id="section-5">Migration and acceptance</h2>
 <ol>
 <li>Move the queue headers and generic constraints, then update includes and exports. Verify standalone queue headers in both header and module builds.</li>
-<li>Extract <code>OperationContext</code> from the current context and move the ports, workers, submission, and managed-operation shutdown. Verify that direct <code>SchedulerHandle</code> calls still work and that the host can advance shared work with zero workers.</li>
-<li>Extract readiness and timers from <code>ServiceHost</code> into <code>ReadyEventStream</code> and <code>EventBehaviorHandle</code>. Remove the worker's direct call into services. Verify idle waiting, coalesced notifications, notifications during a step, and timer deadlines that move earlier.</li>
+<li>Extract <code>OperationContext</code> from the current context and move the ports, workers, assembly of <code>SubmissionSink</code>, and managed-operation shutdown. Verify that direct <code>SchedulerHandle</code> calls still work and that the host can advance shared work with zero workers.</li>
+<li>Extract registration, timer, and stop logic from <code>ServiceHost</code> into <code>EventContext</code> with its <code>ReadyEventStream</code> and <code>EventBehaviorHandle</code>. Remove the worker's direct call into services. Verify idle waiting, coalesced notifications, notifications during a step, and timer deadlines that move earlier.</li>
 <li>Migrate <code>services_sandbox.cpp</code> and demonstrate a 500 ms heartbeat and two file counts. Cover zero and multiple workers, caller-driven local ports, optional pacing, completion of both counting chains, and continuations needed during shutdown. Use sustained submissions, concurrent wakeups, and synchronous completions to check that both sides continue to make progress and shut down.</li>
 </ol>
 </section></main>
