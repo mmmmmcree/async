@@ -1,7 +1,7 @@
 #pragma once
 
 #include <async/config/macros.h>
-#include <async/core/details/concepts/constructible.h>
+#include <async/core/declarations/constructible.h>
 #include <async/core/driver/declarations/concepts.h>
 
 #include <chrono>

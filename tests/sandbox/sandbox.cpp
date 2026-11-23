@@ -43,16 +43,16 @@ int main()
 {
     std::array<std::byte, 16 * 1024> storage;
     std::pmr::monotonic_buffer_resource memory {storage.data(), storage.size(), std::pmr::null_memory_resource()};
-    async::Context context;
-    async::ContextInfo info;
+    async::OperationContext operation_context;
+    async::OperationContextInfo info;
     info.setMemoryResources(memory, memory).setWorkerCount(2).setDispatcherCount(2);
-    const auto caller = info.addPort(async::Priority::eHigh);
-    const auto shared = info.addSharedScheduler();
-    if (const auto ec = context.create(std::move(info))) { std::cerr << ec.message() << '\n'; return 1; }
-    const auto submission_port = context.getSubmissionPort(caller);
-    auto shared_scheduler = submission_port.getSchedulerHandle(shared);
-    shared_scheduler.setPriority(async::Priority::eNormal);
-    const auto caller_scheduler = submission_port.getPortSchedulerHandle();
+    const auto caller_port_token = info.addPort(async::Priority::eHigh);
+    const auto shared_scheduler_token = info.addSharedScheduler();
+    if (const auto ec = operation_context.create(std::move(info))) { std::cerr << ec.message() << '\n'; return 1; }
+    const auto submission_port = operation_context.getSubmissionPort(caller_port_token);
+    auto shared_scheduler_handle = submission_port.getSchedulerHandle(shared_scheduler_token);
+    shared_scheduler_handle.setPriority(async::Priority::eNormal);
+    const auto caller_scheduler_handle = submission_port.getPortSchedulerHandle();
 
     struct BranchRun {
         std::binary_semaphore started {0};
@@ -61,7 +61,7 @@ int main()
     };
     BranchRun left, right;
     const auto branch = [&](int value, BranchRun & self, BranchRun & peer) {
-        return ex::schedule(shared_scheduler) | ex::then([value, &self, &peer]() noexcept {
+        return ex::schedule(shared_scheduler_handle) | ex::then([value, &self, &peer]() noexcept {
             self.thread = std::this_thread::get_id();
             self.started.release();
             self.overlapped = peer.started.try_acquire_for(2s);
@@ -69,40 +69,35 @@ int main()
         });
     };
     auto graph = ex::when_all(branch(20, left, right), branch(22, right, left))
-        | ex::continues_on(caller_scheduler);
+        | ex::continues_on(caller_scheduler_handle);
     int sum = 0;
     std::thread::id merge_thread;
     std::stop_source done;
     auto operation = ex::connect(std::move(graph), MergeReceiver {sum, merge_thread, done});
+    if (const auto ec = operation_context.start()) { std::cerr << ec.message() << '\n'; return 1; }
     ex::start(operation);
 
-    std::error_code run_ec;
-    std::thread driver {[&] { run_ec = context.run(); }};
-    const auto driver_thread = driver.get_id();
     const auto caller_thread = std::this_thread::get_id();
-    auto execution_port = context.getExecutionPort(caller);
+    auto local_port = operation_context.getExecutionPort(caller_port_token);
     while (not done.stop_requested()) {
-        if (not execution_port.waitAndExecuteOne(done.get_token())) { break; }
+        if (not local_port.waitAndExecuteOne(done.get_token())) { break; }
     }
-    if (done.stop_requested()) { context.closeSubmissions(); }
-    else { context.requestStopProcessing(); }
-    driver.join();
-    if (run_ec) { std::cerr << run_ec.message() << '\n'; return 1; }
+
+    if (not done.stop_requested()) { operation_context.requestStop(); }
+    if (const auto ec = operation_context.drain()) { std::cerr << ec.message() << '\n'; return 1; }
     const auto role = [&](std::thread::id id) {
         if (id == std::thread::id {}) { return "did not run"; }
-        if (id == driver_thread) { return "driver"; }
         return id == caller_thread ? "caller" : "worker";
     };
     const bool parallel = left.overlapped and right.overlapped and left.thread != right.thread;
     const bool on_caller = merge_thread == caller_thread;
     std::cout << std::format(
-        "context.run()             thread {}\n"
         "left  [shared scheduler]  thread {} ({})\n"
         "right [shared scheduler]  thread {} ({})\n"
         "caller driving local port thread {}\n"
         "merge [local scheduler]   thread {} ({})\n"
         "parallel: {}, merge on caller: {}, sum: {}\n",
-        driver_thread, left.thread, role(left.thread), right.thread, role(right.thread),
+        left.thread, role(left.thread), right.thread, role(right.thread),
         caller_thread, merge_thread, role(merge_thread), parallel, on_caller, sum);
     return parallel and left.thread != caller_thread and right.thread != caller_thread and on_caller and sum == 42 ? 0 : 1;
 }

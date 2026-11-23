@@ -1,6 +1,6 @@
 #pragma once
 
-#include <async/core/details/concepts/constructible.h>
+#include <async/core/declarations/constructible.h>
 #include <async/core/worker/thread/declarations/aliases.h>
 #include <async/core/worker/thread/declarations/concepts.h>
 

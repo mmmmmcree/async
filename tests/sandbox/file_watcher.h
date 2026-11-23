@@ -65,12 +65,13 @@ public:
     {
         if (m_notification != INVALID_HANDLE_VALUE) {
             (void)FindCloseChangeNotification(std::exchange(m_notification, INVALID_HANDLE_VALUE));
+            m_native_ready = false;
         }
     }
     std::expected<FileWatchReport, std::error_code> poll() noexcept
     {
         if (m_notification == INVALID_HANDLE_VALUE) { return FileWatchReport {}; }
-        const DWORD status = WaitForSingleObject(m_notification, 0);
+        const DWORD status = std::exchange(m_native_ready, false) ? WAIT_OBJECT_0 : WaitForSingleObject(m_notification, 0);
         if (status == WAIT_FAILED) { return std::unexpected(windows_error()); }
         if (status == WAIT_TIMEOUT) { return FileWatchReport {}; }
         if (not FindNextChangeNotification(m_notification)) { return std::unexpected(windows_error()); }
@@ -87,13 +88,17 @@ public:
             const auto millis = std::chrono::ceil<std::chrono::milliseconds>(deadline - now).count();
             timeout = static_cast<DWORD>(std::min<std::chrono::milliseconds::rep>(millis, INFINITE - 1));
         }
-        return WaitForMultipleObjects(count, handles, FALSE, timeout) == WAIT_FAILED ? windows_error() : std::error_code {};
+        const auto status = WaitForMultipleObjects(count, handles, FALSE, timeout);
+        if (status == WAIT_FAILED) { return windows_error(); }
+        if (status == WAIT_OBJECT_0 + 1) { m_native_ready = true; }
+        return {};
     }
     void wake() noexcept { (void)SetEvent(m_wakeup); }
 private:
     const std::filesystem::path * m_directory_p;
     HANDLE m_wakeup;
     HANDLE m_notification = INVALID_HANDLE_VALUE;
+    bool m_native_ready = false;
 };
 
 #elif defined(__linux__)

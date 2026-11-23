@@ -9,6 +9,7 @@ module;
 #include <cstdint>
 #include <chrono>
 #include <condition_variable>
+#include <expected>
 #include <memory_resource>
 #include <mutex>
 #include <optional>

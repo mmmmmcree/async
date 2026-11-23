@@ -2,7 +2,7 @@
 
 #include <async/config/macros.h>
 #include <async/core/error.h>
-#include <async/core/scheduling/declarations/concepts.h>
+#include <async/core/driver/executor/declarations/concepts.h>
 #include <async/core/worker/declarations/concepts.h>
 #include <async/core/worker/thread/ThreadLauncher.h>
 

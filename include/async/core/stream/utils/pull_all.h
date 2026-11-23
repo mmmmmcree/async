@@ -60,20 +60,20 @@ private:
 
 } // namespace details
 
-template <drainable_source_c Source>
-requires (not std::is_pointer_v<std::remove_reference_t<Source>>)
-details::PullAllView<source_object_t<Source> *> pull_all(Source & source) noexcept
-{ return details::PullAllView<source_object_t<Source> *> {std::addressof(source)}; }
+template <drainable_stream_c Stream>
+requires (not std::is_pointer_v<std::remove_reference_t<Stream>>)
+details::PullAllView<stream_object_t<Stream> *> pull_all(Stream & stream) noexcept
+{ return details::PullAllView<stream_object_t<Stream> *> {std::addressof(stream)}; }
 
-template <drainable_source_c Source>
-requires (not std::is_pointer_v<Source>)
-details::PullAllView<source_object_t<Source> *> pull_all(Source * source_p) noexcept { return pull_all(*source_p); }
+template <drainable_stream_c Stream>
+requires (not std::is_pointer_v<Stream>)
+details::PullAllView<stream_object_t<Stream> *> pull_all(Stream * stream_p) noexcept { return pull_all(*stream_p); }
 
-template <drainable_source_range_c Sources>
-requires std::ranges::viewable_range<Sources>
-auto pull_all(Sources && sources) noexcept(noexcept(details::PullAllView {std::views::all(std::forward<Sources>(sources))}))
+template <drainable_stream_range_c Streams>
+requires std::ranges::viewable_range<Streams>
+auto pull_all(Streams && streams) noexcept(noexcept(details::PullAllView {std::views::all(std::forward<Streams>(streams))}))
 {
-    return details::PullAllView {std::views::all(std::forward<Sources>(sources))};
+    return details::PullAllView {std::views::all(std::forward<Streams>(streams))};
 }
 
 } // namespace lcf::async::utils

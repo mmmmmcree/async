@@ -32,30 +32,30 @@ flowchart TB
 <summary>关联源码</summary>
 
 - [`AnyExecutableRef`](../../../include/async/core/executable/AnyExecutableRef.h)
-- [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
+- [`BasicOperationContext / DefaultOperationContextComponents`](../../../include/async/runtime/OperationContext.h)
 - [`BasicDispatcher`](../../../include/async/core/driver/dispatcher/BasicDispatcher.h)
 - [`BasicDriver`](../../../include/async/core/driver/BasicDriver.h)
 - [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
-- [`context_components_c`](../../../include/async/core/context/declarations/concepts.h)
-- [`Deque`](../../../include/async/core/queue/non_intrusive/spmc/Deque.h)
-- [`DispatchRequestSink`](../../../include/async/core/context/details/sink/DispatchRequestSink.h)
-- [`DispatchRequestStream`](../../../include/async/core/context/details/stream/DispatchRequestStream.h)
+- [`operation_context_components_c`](../../../include/async/runtime/declarations/concepts.h)
+- [`Deque`](../../../include/async/queue/non_intrusive/spmc/Deque.h)
+- [`DispatchRequestSink`](../../../include/async/runtime/details/sink/DispatchRequestSink.h)
+- [`DispatchRequestStream`](../../../include/async/runtime/details/stream/DispatchRequestStream.h)
 - [`driver_c`](../../../include/async/core/driver/declarations/concepts.h)
 - [`executable_c / cancellable_executable_c`](../../../include/async/core/executable/declarations/concepts.h)
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
-- [`producer_queue_c / consumer_queue_c`](../../../include/async/core/queue/declarations/concepts.h)
-- [`Queue`](../../../include/async/core/queue/intrusive/Queue.h)
+- [`producer_queue_c / consumer_queue_c`](../../../include/async/queue/declarations/concepts.h)
+- [`Queue`](../../../include/async/queue/intrusive/Queue.h)
 - [`request_dispatcher_c`](../../../include/async/core/driver/dispatcher/declarations/concepts.h)
 - [`RoundRobin`](../../../include/async/core/policy/RoundRobin.h)
 - [`selection_policy_c / utils::NoSelectionPolicy`](../../../include/async/core/policy/declarations/concepts.h)
 - [`sink_c / rejecting_sink_c`](../../../include/async/core/sink/declarations/concepts.h)
 - [`stream_c`](../../../include/async/core/stream/declarations/concepts.h)
-- [`SubmissionSink`](../../../include/async/core/sink/SubmissionSink.h)
+- [`SubmissionSink`](../../../include/async/runtime/SubmissionSink.h)
 - [`utils::drive_one`](../../../include/async/core/driver/utils/drive_one.h)
 - [`WeightedPriority`](../../../include/async/core/policy/WeightedPriority.h)
-- [`work_executor_c`](../../../include/async/core/scheduling/declarations/concepts.h)
-- [`WorkStealingStream`](../../../include/async/core/context/details/stream/WorkStealingStream.h)
+- [`work_executor_c`](../../../include/async/core/driver/executor/declarations/concepts.h)
+- [`WorkStealingStream`](../../../include/async/runtime/details/stream/WorkStealingStream.h)
 
 </details>
 <!-- /docs-builder:refs -->
@@ -95,15 +95,15 @@ flowchart TB
 <details>
 <summary>关联源码</summary>
 
-- [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
+- [`BasicOperationContext / DefaultOperationContextComponents`](../../../include/async/runtime/OperationContext.h)
 - [`BasicDispatcher`](../../../include/async/core/driver/dispatcher/BasicDispatcher.h)
 - [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
-- [`DispatchRequestStream`](../../../include/async/core/context/details/stream/DispatchRequestStream.h)
+- [`DispatchRequestStream`](../../../include/async/runtime/details/stream/DispatchRequestStream.h)
 - [`drainable_stream_c`](../../../include/async/core/stream/declarations/concepts.h)
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
 - [`matched_c`](../../../include/async/core/driver/declarations/concepts.h)
-- [`PriorityStream`](../../../include/async/core/context/details/stream/PriorityStream.h)
+- [`PriorityStream`](../../../include/async/runtime/details/stream/PriorityStream.h)
 - [`retry_stream_c`](../../../include/async/core/stream/declarations/concepts.h)
 - [`sink_c / rejecting_sink_c`](../../../include/async/core/sink/declarations/concepts.h)
 - [`stream_c`](../../../include/async/core/stream/declarations/concepts.h)
@@ -141,26 +141,26 @@ flowchart TB
 <details>
 <summary>关联源码</summary>
 
-- [`AnyServiceRef`](../../../include/async/core/service/AnyServiceRef.h)
-- [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
+- [`AnyEventBehaviorRef`](../../../include/async/runtime/AnyEventBehaviorRef.h)
+- [`BasicOperationContext / DefaultOperationContextComponents`](../../../include/async/runtime/OperationContext.h)
 - [`BasicDispatcher`](../../../include/async/core/driver/dispatcher/BasicDispatcher.h)
 - [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
-- [`ContextCoordinator / ExecutionGuard`](../../../include/async/core/context/details/ContextCoordinator.h)
-- [`DispatchingExecutor`](../../../include/async/core/context/details/DispatchingExecutor.h)
-- [`ExecutionPort`](../../../include/async/core/context/ExecutionPort.h)
+- [`ContextCoordinator / ExecutionGuard`](../../../include/async/runtime/details/ContextCoordinator.h)
+- [`DispatchingExecutor`](../../../include/async/runtime/details/DispatchingExecutor.h)
+- [`ExecutionPort`](../../../include/async/runtime/ExecutionPort.h)
 - [`notify::event_pump_c`](../../../include/async/core/notify/declarations/concepts.h)
 - [`notify::EventPumpSignal`](../../../include/async/core/notify/EventPumpSignal.h)
 - [`notify::SemaphoreEvent`](../../../include/async/core/notify/SemaphoreEvent.h)
 - [`notify::signal_waiter_c`](../../../include/async/core/notify/declarations/concepts.h)
 - [`OneShotTimer`](../../../tests/sandbox/sandbox.cpp)
-- [`SchedulerHandle`](../../../include/async/core/scheduling/SchedulerHandle.h)
-- [`service_c`](../../../include/async/core/service/declarations/concepts.h)
-- [`ServiceHandle`](../../../include/async/core/service/ServiceHandle.h)
-- [`ServiceHost`](../../../include/async/core/service/ServiceHost.h)
-- [`SubmissionPort`](../../../include/async/core/context/SubmissionPort.h)
+- [`SchedulerHandle`](../../../include/async/runtime/scheduling/SchedulerHandle.h)
+- [`event_behavior_c`](../../../include/async/runtime/declarations/concepts.h)
+- [`EventBehaviorHandle`](../../../include/async/runtime/EventBehaviorHandle.h)
+- [`EventContext`](../../../include/async/runtime/EventContext.h)
+- [`SubmissionPort`](../../../include/async/runtime/SubmissionPort.h)
 - [`worker_coordinator_c`](../../../include/async/core/worker/declarations/concepts.h)
-- [`WorkerPool`](../../../include/async/core/context/details/WorkerPool.h)
+- [`WorkerPool`](../../../include/async/runtime/details/WorkerPool.h)
 
 </details>
 <!-- /docs-builder:refs -->
@@ -201,18 +201,18 @@ flowchart TB
 <details>
 <summary>关联源码</summary>
 
-- [`AnyServiceRef`](../../../include/async/core/service/AnyServiceRef.h)
-- [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
-- [`IndexedHeap`](../../../include/async/core/details/containers/IndexedHeap.h)
+- [`AnyEventBehaviorRef`](../../../include/async/runtime/AnyEventBehaviorRef.h)
+- [`BasicOperationContext / DefaultOperationContextComponents`](../../../include/async/runtime/OperationContext.h)
+- [`IndexedHeap`](../../../include/async/runtime/details/containers/IndexedHeap.h)
 - [`notify::event_pump_c`](../../../include/async/core/notify/declarations/concepts.h)
 - [`notify::SemaphoreEvent`](../../../include/async/core/notify/SemaphoreEvent.h)
 - [`OneShotTimer`](../../../tests/sandbox/sandbox.cpp)
-- [`Queue`](../../../include/async/core/queue/intrusive/Queue.h)
-- [`SchedulerHandle`](../../../include/async/core/scheduling/SchedulerHandle.h)
-- [`service_c`](../../../include/async/core/service/declarations/concepts.h)
-- [`ServiceHandle`](../../../include/async/core/service/ServiceHandle.h)
-- [`ServiceHost`](../../../include/async/core/service/ServiceHost.h)
-- [`SubmissionPort`](../../../include/async/core/context/SubmissionPort.h)
+- [`Queue`](../../../include/async/queue/intrusive/Queue.h)
+- [`SchedulerHandle`](../../../include/async/runtime/scheduling/SchedulerHandle.h)
+- [`event_behavior_c`](../../../include/async/runtime/declarations/concepts.h)
+- [`EventBehaviorHandle`](../../../include/async/runtime/EventBehaviorHandle.h)
+- [`EventContext`](../../../include/async/runtime/EventContext.h)
+- [`SubmissionPort`](../../../include/async/runtime/SubmissionPort.h)
 
 </details>
 <!-- /docs-builder:refs -->
@@ -259,28 +259,28 @@ flowchart TB
 <details>
 <summary>关联源码</summary>
 
-- [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
+- [`BasicOperationContext / DefaultOperationContextComponents`](../../../include/async/runtime/OperationContext.h)
 - [`BasicDispatcher`](../../../include/async/core/driver/dispatcher/BasicDispatcher.h)
 - [`BasicDriver`](../../../include/async/core/driver/BasicDriver.h)
 - [`BasicExecutor`](../../../include/async/core/driver/executor/BasicExecutor.h)
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
-- [`TrackedCompletionSink`](../../../include/async/core/context/details/sink/TrackedCompletionSink.h)
-- [`ContextSchedulingRuntime`](../../../include/async/core/context/details/ContextSchedulingRuntime.h)
-- [`DispatchRequestSink`](../../../include/async/core/context/details/sink/DispatchRequestSink.h)
-- [`DispatchRequestStream`](../../../include/async/core/context/details/stream/DispatchRequestStream.h)
+- [`TrackedCompletionSink`](../../../include/async/runtime/details/sink/TrackedCompletionSink.h)
+- [`OperationScheduling`](../../../include/async/runtime/details/OperationScheduling.h)
+- [`DispatchRequestSink`](../../../include/async/runtime/details/sink/DispatchRequestSink.h)
+- [`DispatchRequestStream`](../../../include/async/runtime/details/stream/DispatchRequestStream.h)
 - [`ExecuteExecutableSink`](../../../include/async/core/sink/ExecuteExecutableSink.h)
-- [`ExecutionPort`](../../../include/async/core/context/ExecutionPort.h)
-- [`PriorityStream`](../../../include/async/core/context/details/stream/PriorityStream.h)
-- [`queue::intrusive::mpmc::Queue`](../../../include/async/core/queue/intrusive/mpmc/Queue.h)
+- [`ExecutionPort`](../../../include/async/runtime/ExecutionPort.h)
+- [`PriorityStream`](../../../include/async/runtime/details/stream/PriorityStream.h)
+- [`queue::intrusive::mpmc::Queue`](../../../include/async/queue/intrusive/mpmc/Queue.h)
 - [`receiver_c`](../../../include/async/protocols/receiver.h)
 - [`RoundRobin`](../../../include/async/core/policy/RoundRobin.h)
-- [`ScheduleOperation`](../../../include/async/core/scheduling/details/ScheduleOperation.h)
-- [`SchedulerHandle`](../../../include/async/core/scheduling/SchedulerHandle.h)
-- [`SchedulingRecord`](../../../include/async/core/scheduling/SchedulingRecord.h)
-- [`SubmissionEndpointSink`](../../../include/async/core/context/details/sink/SubmissionEndpointSink.h)
-- [`SubmissionPort`](../../../include/async/core/context/SubmissionPort.h)
-- [`SubmissionSink`](../../../include/async/core/sink/SubmissionSink.h)
-- [`WorkStealingStream`](../../../include/async/core/context/details/stream/WorkStealingStream.h)
+- [`ScheduleOperation`](../../../include/async/runtime/scheduling/details/ScheduleOperation.h)
+- [`SchedulerHandle`](../../../include/async/runtime/scheduling/SchedulerHandle.h)
+- [`SchedulingRecord`](../../../include/async/runtime/scheduling/SchedulingRecord.h)
+- [`SubmissionEndpointSink`](../../../include/async/runtime/details/sink/SubmissionEndpointSink.h)
+- [`SubmissionPort`](../../../include/async/runtime/SubmissionPort.h)
+- [`SubmissionSink`](../../../include/async/runtime/SubmissionSink.h)
+- [`WorkStealingStream`](../../../include/async/runtime/details/stream/WorkStealingStream.h)
 
 </details>
 <!-- /docs-builder:refs -->
@@ -314,17 +314,17 @@ flowchart TB
 <details>
 <summary>关联源码</summary>
 
-- [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
+- [`BasicOperationContext / DefaultOperationContextComponents`](../../../include/async/runtime/OperationContext.h)
 - [`BasicWorker`](../../../include/async/core/worker/BasicWorker.h)
-- [`TrackedCompletionSink`](../../../include/async/core/context/details/sink/TrackedCompletionSink.h)
-- [`ContextCoordinator / ExecutionGuard`](../../../include/async/core/context/details/ContextCoordinator.h)
-- [`DispatchingExecutor`](../../../include/async/core/context/details/DispatchingExecutor.h)
+- [`TrackedCompletionSink`](../../../include/async/runtime/details/sink/TrackedCompletionSink.h)
+- [`ContextCoordinator / ExecutionGuard`](../../../include/async/runtime/details/ContextCoordinator.h)
+- [`DispatchingExecutor`](../../../include/async/runtime/details/DispatchingExecutor.h)
 - [`notify::event_pump_c`](../../../include/async/core/notify/declarations/concepts.h)
-- [`service_c`](../../../include/async/core/service/declarations/concepts.h)
-- [`ServiceHandle`](../../../include/async/core/service/ServiceHandle.h)
-- [`ServiceHost`](../../../include/async/core/service/ServiceHost.h)
-- [`SubmissionEndpointSink`](../../../include/async/core/context/details/sink/SubmissionEndpointSink.h)
-- [`WorkerPool`](../../../include/async/core/context/details/WorkerPool.h)
+- [`event_behavior_c`](../../../include/async/runtime/declarations/concepts.h)
+- [`EventBehaviorHandle`](../../../include/async/runtime/EventBehaviorHandle.h)
+- [`EventContext`](../../../include/async/runtime/EventContext.h)
+- [`SubmissionEndpointSink`](../../../include/async/runtime/details/sink/SubmissionEndpointSink.h)
+- [`WorkerPool`](../../../include/async/runtime/details/WorkerPool.h)
 
 </details>
 <!-- /docs-builder:refs -->
@@ -353,19 +353,19 @@ flowchart TB
 <details>
 <summary>关联源码</summary>
 
-- [`ActivityGate`](../../../include/async/core/context/details/ActivityGate.h)
-- [`BasicContext / DefaultContextComponents`](../../../include/async/core/context/BasicContext.h)
+- [`ActivityGate`](../../../include/async/runtime/details/ActivityGate.h)
+- [`BasicOperationContext / DefaultOperationContextComponents`](../../../include/async/runtime/OperationContext.h)
 - [`CancelExecutableSink`](../../../include/async/core/sink/CancelExecutableSink.h)
-- [`TrackedCompletionSink`](../../../include/async/core/context/details/sink/TrackedCompletionSink.h)
-- [`ContextCoordinator / ExecutionGuard`](../../../include/async/core/context/details/ContextCoordinator.h)
+- [`TrackedCompletionSink`](../../../include/async/runtime/details/sink/TrackedCompletionSink.h)
+- [`ContextCoordinator / ExecutionGuard`](../../../include/async/runtime/details/ContextCoordinator.h)
 - [`notify::event_pump_c`](../../../include/async/core/notify/declarations/concepts.h)
 - [`receiver_c`](../../../include/async/protocols/receiver.h)
-- [`ScheduleOperation`](../../../include/async/core/scheduling/details/ScheduleOperation.h)
-- [`ServiceHandle`](../../../include/async/core/service/ServiceHandle.h)
-- [`ServiceHost`](../../../include/async/core/service/ServiceHost.h)
-- [`SubmissionEndpointSink`](../../../include/async/core/context/details/sink/SubmissionEndpointSink.h)
+- [`ScheduleOperation`](../../../include/async/runtime/scheduling/details/ScheduleOperation.h)
+- [`EventBehaviorHandle`](../../../include/async/runtime/EventBehaviorHandle.h)
+- [`EventContext`](../../../include/async/runtime/EventContext.h)
+- [`SubmissionEndpointSink`](../../../include/async/runtime/details/sink/SubmissionEndpointSink.h)
 - [`utils::pull_all`](../../../include/async/core/stream/utils/pull_all.h)
-- [`WorkerPool`](../../../include/async/core/context/details/WorkerPool.h)
+- [`WorkerPool`](../../../include/async/runtime/details/WorkerPool.h)
 
 </details>
 <!-- /docs-builder:refs -->
