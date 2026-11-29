@@ -3,6 +3,8 @@
 #include <async/config/macros.h>
 #include <async/core/driver/executor/declarations/structs.h>
 
+#include <cstddef>
+#include <memory>
 #include <stop_token>
 
 LCF_ASYNC_EXPORT
@@ -14,7 +16,9 @@ class ExecutionPort
 public:
     ~ExecutionPort() noexcept = default;
     ExecutionPort() = delete;
-    explicit ExecutionPort(Context & context, std::size_t index = 0) noexcept : m_context_p(&context), m_index(index) {}
+    explicit ExecutionPort(Context & context) noexcept requires is_owner : m_context_p(std::addressof(context)) {}
+    ExecutionPort(Context & context, std::size_t index) noexcept requires (not is_owner) :
+        m_context_p(std::addressof(context)), m_index(index) {}
     ExecutionPort(const ExecutionPort &) noexcept = default;
     ExecutionPort(ExecutionPort &&) noexcept = default;
     ExecutionPort & operator=(const ExecutionPort &) noexcept = default;
@@ -27,20 +31,19 @@ public:
     }
     ExecutionReport waitAndExecuteOne(std::stop_token stop = {}) noexcept
     {
-        const std::stop_callback wake {stop, [this] { m_context_p->m_context_signal.notifyAll(); }};
+        const std::stop_callback wake {stop, [context_p = m_context_p]() noexcept { context_p->m_context_signal.notifyAll(); }};
         while (true) {
             const auto observed = m_context_p->m_context_signal.observe();
             if (stop.stop_requested()) { return ExecutionReport::make_from_stopped(); }
             const ExecutionReport report = this->executeOne();
             if (report.getExecutedCount() or report.isStopped() or report.isFailed()) { return report; }
             if (report.isSucceeded()) { continue; }
-            if constexpr (is_owner) { m_context_p->waitForWork(); }
-            else { m_context_p->m_context_signal.wait(observed); }
+            m_context_p->m_context_signal.wait(observed);
         }
     }
 private:
     Context * m_context_p;
-    std::size_t m_index;
+    std::size_t m_index = 0;
 };
 
 } // namespace lcf::async

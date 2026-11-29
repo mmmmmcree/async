@@ -1,9 +1,11 @@
 #pragma once
 
+#include <async/config/macros.h>
 #include <async/core/executable/declarations/concepts.h>
 #include <async/runtime/scheduling/declarations/enums.h>
 
 #include <cstdint>
+#include <memory>
 
 LCF_ASYNC_EXPORT
 namespace lcf::async {
@@ -16,7 +18,7 @@ public:
 public:
     ~SchedulingRecord() noexcept = default;
     SchedulingRecord() = delete;
-    explicit SchedulingRecord(Executable & executable) noexcept : m_executable_p(&executable) {}
+    explicit SchedulingRecord(Executable & executable) noexcept : m_executable_p(std::addressof(executable)) {}
     SchedulingRecord(const SchedulingRecord &) = delete;
     SchedulingRecord(SchedulingRecord &&) = delete;
     SchedulingRecord & operator=(const SchedulingRecord &) = delete;

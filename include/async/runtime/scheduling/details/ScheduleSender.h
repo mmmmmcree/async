@@ -12,7 +12,8 @@ class ScheduleSender
     public:
         ~Environment() noexcept = default;
         Environment() = delete;
-        explicit Environment(SchedulerHandle scheduler_handle) noexcept : m_scheduler_handle(scheduler_handle) {}
+        explicit Environment(SchedulerHandle scheduler_handle) noexcept(std::is_nothrow_move_constructible_v<SchedulerHandle>) :
+            m_scheduler_handle(std::move(scheduler_handle)) {}
         Environment(const Environment &) = default;
         Environment(Environment &&) = default;
         Environment & operator=(const Environment &) = default;
@@ -28,7 +29,8 @@ public:
 public:
     ~ScheduleSender() noexcept = default;
     ScheduleSender() = delete;
-    explicit ScheduleSender(SchedulerHandle scheduler_handle) noexcept : m_scheduler_handle(scheduler_handle) {}
+    explicit ScheduleSender(SchedulerHandle scheduler_handle) noexcept(std::is_nothrow_move_constructible_v<SchedulerHandle>) :
+        m_scheduler_handle(std::move(scheduler_handle)) {}
     ScheduleSender(const ScheduleSender &) = default;
     ScheduleSender(ScheduleSender &&) = default;
     ScheduleSender & operator=(const ScheduleSender &) = default;
@@ -36,10 +38,9 @@ public:
 public:
     Environment get_env() const noexcept { return Environment {m_scheduler_handle}; }
     template <receiver_of_c<ScheduleCompletions> Receiver>
-    ScheduleOperation<SchedulerHandle, Receiver> connect(Receiver receiver) const
-    {
-        return ScheduleOperation<SchedulerHandle, Receiver> {m_scheduler_handle, std::move(receiver)};
-    }
+    ScheduleOperation<SchedulerHandle, Receiver> connect(Receiver receiver) const noexcept(
+        std::is_nothrow_constructible_v<ScheduleOperation<SchedulerHandle, Receiver>, SchedulerHandle, Receiver>)
+    { return ScheduleOperation<SchedulerHandle, Receiver> {m_scheduler_handle, std::move(receiver)}; }
 private:
     SchedulerHandle m_scheduler_handle;
 };

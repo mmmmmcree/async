@@ -1,13 +1,11 @@
 #pragma once
 
 #include <async/core/notify/declarations/concepts.h>
-#include <async/runtime/details/ActivityGate.h>
 #include <async/core/sink/declarations/concepts.h>
+#include <async/runtime/details/ActivityGate.h>
 
-#include <atomic>
-#include <cstdint>
+#include <memory>
 #include <mutex>
-#include <system_error>
 
 namespace lcf::async::details {
 
@@ -19,7 +17,7 @@ public:
 public:
     ~ContextCoordinator() noexcept = default;
     ContextCoordinator() = delete;
-    explicit ContextCoordinator(Signal & signal) noexcept : m_signal_p(&signal) {}
+    explicit ContextCoordinator(Signal & signal) noexcept : m_signal_p(std::addressof(signal)) {}
     ContextCoordinator(const ContextCoordinator &) = delete;
     ContextCoordinator(ContextCoordinator &&) = delete;
     ContextCoordinator & operator=(const ContextCoordinator &) = delete;
@@ -38,8 +36,9 @@ public:
     }
     void complete() noexcept
     {
-        m_outstanding.fetch_sub(1, std::memory_order_acq_rel);
-        m_signal_p->notifyAll();
+        const std::uint64_t previous = m_outstanding.fetch_sub(1, std::memory_order_acq_rel);
+        assert(previous > 0);
+        if (previous == 1) { m_signal_p->notifyAll(); }
     }
     void closeSubmissions() noexcept
     {
@@ -74,7 +73,7 @@ private:
     ActivityGate m_executions;
     std::atomic<std::uint64_t> m_outstanding {0};
     mutable std::mutex m_error_mutex;
-    std::error_code m_error_code;
+    std::error_code m_error_code {};
 };
 
 template <notify::signal_c Signal>
@@ -84,7 +83,7 @@ public:
     ~ExecutionGuard() noexcept { if (m_entered) { m_coordinator_p->endExecution(); } }
     ExecutionGuard() = delete;
     explicit ExecutionGuard(ContextCoordinator<Signal> & coordinator) noexcept :
-        m_coordinator_p(&coordinator), m_entered(coordinator.beginExecution()) {}
+        m_coordinator_p(std::addressof(coordinator)), m_entered(coordinator.beginExecution()) {}
     ExecutionGuard(const ExecutionGuard &) = delete;
     ExecutionGuard(ExecutionGuard &&) = delete;
     ExecutionGuard & operator=(const ExecutionGuard &) = delete;

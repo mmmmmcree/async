@@ -1,8 +1,9 @@
 #pragma once
 
-#include <async/runtime/scheduling/declarations/enums.h>
 #include <async/core/sink/declarations/concepts.h>
+#include <async/runtime/scheduling/declarations/enums.h>
 
+#include <memory>
 #include <utility>
 
 namespace lcf::async::details {
@@ -16,8 +17,10 @@ public:
     ~SubmissionEndpointSink() noexcept = default;
     SubmissionEndpointSink() = delete;
     template <typename Notifier>
-    SubmissionEndpointSink(Priority priority, Notifier notifier, Coordinator & coordinator) :
-        m_sink(std::move(notifier)), m_coordinator_p(&coordinator), m_priority(priority) {}
+    requires std::constructible_from<Sink, Notifier &&>
+    SubmissionEndpointSink(Priority priority, Notifier notifier, Coordinator & coordinator) noexcept(
+        std::is_nothrow_constructible_v<Sink, Notifier &&>) :
+        m_sink(std::move(notifier)), m_coordinator_p(std::addressof(coordinator)), m_priority(priority) {}
     SubmissionEndpointSink(const SubmissionEndpointSink &) = delete;
     SubmissionEndpointSink(SubmissionEndpointSink &&) = delete;
     SubmissionEndpointSink & operator=(const SubmissionEndpointSink &) = delete;

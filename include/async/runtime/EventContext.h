@@ -1,19 +1,19 @@
 #pragma once
 
 #include <async/config/macros.h>
-#include <async/runtime/declarations/structs.h>
 #include <async/core/error.h>
-#include <async/runtime/details/containers/FixedCapacityList.h>
-#include <async/runtime/details/containers/IndexedHeap.h>
 #include <async/queue/intrusive/Queue.h>
 #include <async/runtime/AnyEventBehaviorRef.h>
 #include <async/runtime/WakeHandle.h>
+#include <async/runtime/declarations/concepts.h>
 #include <async/runtime/declarations/create_info.h>
+#include <async/runtime/declarations/structs.h>
+#include <async/runtime/details/containers/FixedCapacityList.h>
+#include <async/runtime/details/containers/IndexedHeap.h>
+#include <async/runtime/details/error_handling.h>
 
 #include <condition_variable>
 #include <mutex>
-#include <new>
-#include <stdexcept>
 #include <utility>
 #include <variant>
 
@@ -39,17 +39,21 @@ public:
         friend class BasicEventContext;
         struct ConstructionKey {};
     public:
+        ~ReadyEvent() noexcept = default;
+        ReadyEvent() = delete;
         ReadyEvent(ConstructionKey, BasicEventContext & context, AnyEventBehaviorRef behavior, std::size_t heap_index) noexcept :
-            m_context(context), m_behavior(behavior), m_heap_index(heap_index) {}
+            m_context_p(std::addressof(context)), m_behavior(behavior), m_heap_index(heap_index) {}
         ReadyEvent(const ReadyEvent &) = delete;
+        ReadyEvent(ReadyEvent &&) = delete;
         ReadyEvent & operator=(const ReadyEvent &) = delete;
+        ReadyEvent & operator=(ReadyEvent &&) = delete;
     public:
         ReadyEvent * getNext() const noexcept { return m_next_p; }
         void setNext(ReadyEvent * next_p) noexcept { m_next_p = next_p; }
         // A claimed record must be driven exactly once before it can be claimed again.
-        std::error_code driveOne() noexcept { return m_context.driveClaimed(*this); }
+        std::error_code driveOne() noexcept { return m_context_p->driveClaimed(*this); }
     private:
-        BasicEventContext & m_context;
+        BasicEventContext * m_context_p;
         AnyEventBehaviorRef m_behavior;
         ReadyEvent * m_next_p = nullptr;
         std::size_t m_heap_index;
@@ -66,15 +70,19 @@ public:
     public:
         using value_t = ReadyEvent;
     public:
+        ~ReadyEventStream() noexcept = default;
+        ReadyEventStream() = delete;
         ReadyEventStream(const ReadyEventStream &) = delete;
+        ReadyEventStream(ReadyEventStream &&) = delete;
         ReadyEventStream & operator=(const ReadyEventStream &) = delete;
+        ReadyEventStream & operator=(ReadyEventStream &&) = delete;
     public:
-        ReadyEvent * pullOne() noexcept { return m_context.claimReady(); }
-        bool isEmpty() const noexcept { return m_context.getWakeTime() > clock_t::now(); }
+        ReadyEvent * pullOne() noexcept { return m_context_p->claimReady(); }
+        bool isEmpty() const noexcept { return m_context_p->getWakeTime() > clock_t::now(); }
     private:
-        explicit ReadyEventStream(BasicEventContext & context) noexcept : m_context(context) {}
+        explicit ReadyEventStream(BasicEventContext & context) noexcept : m_context_p(std::addressof(context)) {}
     private:
-        BasicEventContext & m_context;
+        BasicEventContext * m_context_p;
     };
 private:
     struct WakeEarlier
@@ -96,26 +104,29 @@ private:
 public:
     static StorageRequirements get_storage_requirements(const EventContextInfo & info) noexcept
     {
-        const auto behavior_count = info.getBehaviors().size();
+        const std::size_t behavior_count = info.getBehaviors().size();
         return StorageRequirements::for_type<ReadyEvent>(behavior_count)
             + TimerHeap::get_storage_requirements(behavior_count)
             + StorageRequirements::for_type<EventSourceRegistration>(info.getSources().size());
     }
 public:
+    ~BasicEventContext() noexcept = default;
     // Registered objects and any publisher using a behavior handle are borrowed.
     // Retain them through shutdown and until all completion callbacks return.
     explicit BasicEventContext(WakeHandle wake_handle = {}) noexcept : m_wake_handle(wake_handle) {}
     BasicEventContext(const BasicEventContext &) = delete;
+    BasicEventContext(BasicEventContext &&) = delete;
     BasicEventContext & operator=(const BasicEventContext &) = delete;
+    BasicEventContext & operator=(BasicEventContext &&) = delete;
 public:
     std::error_code create(const EventContextInfo & info) noexcept
     {
         const std::lock_guard lock {m_mutex};
         if (m_phase != Phase::eUncreated) { return std::make_error_code(std::errc::operation_in_progress); }
-        try {
+        const auto ec = details::try_to_expected([&] {
             const auto behavior_refs = info.getBehaviors();
             const auto sources = info.getSources();
-            auto * resource_p = &info.getMemoryResource();
+            auto * const resource_p = std::addressof(info.getMemoryResource());
             BehaviorRegistrations behavior_registrations {behavior_refs.size(), {resource_p}};
             TimerHeap timer_heap {behavior_refs.size(), {resource_p}};
             SourceRegistrations source_registrations {sources.size(), {resource_p}};
@@ -126,10 +137,8 @@ public:
             m_behavior_registrations = std::move(behavior_registrations);
             m_timer_heap = std::move(timer_heap);
             m_source_registrations = std::move(source_registrations);
-        } catch (const std::bad_alloc &) { return std::make_error_code(std::errc::not_enough_memory); }
-        catch (const std::length_error &) { return std::make_error_code(std::errc::value_too_large); }
-        catch (const std::system_error & error) { return error.code(); }
-        catch (...) { return errc::unexpected_exception; }
+        }).error_or(std::error_code {});
+        if (ec) { return ec; }
         m_phase = Phase::eCreated;
         return {};
     }
@@ -151,8 +160,8 @@ public:
             if (m_stopping) { break; }
         }
         m_phase = Phase::eStarted;
-        if (m_stopping) { this->queueStops(); }
-        this->wake();
+        if (m_stopping) { this->queueStopsLocked(); }
+        this->wakeLocked();
         return m_start_error;
     }
     // Requesting stop is thread-safe. The host drives the queued stop steps.
@@ -161,18 +170,18 @@ public:
         const std::lock_guard lock {m_mutex};
         if (m_phase == Phase::eUncreated or m_stopping) { return; }
         m_stopping = true;
-        if (m_phase == Phase::eStarted) { this->queueStops(); }
-        this->wake();
+        if (m_phase == Phase::eStarted) { this->queueStopsLocked(); }
+        this->wakeLocked();
     }
     // Blocking stop of registered behaviors. Native sources and operations
     // that behaviors depend on need independent progress during this wait.
     std::error_code drain() noexcept
     {
         this->requestStop();
-        std::error_code first_error;
+        std::error_code first_error {};
         while (true) {
-            if (auto * ready = m_stream.pullOne()) {
-                const auto ec = ready->driveOne();
+            if (ReadyEvent * ready_p = m_stream.pullOne()) {
+                const auto ec = ready_p->driveOne();
                 if (not first_error and ec and ec != errc::no_work) { first_error = ec; }
                 continue;
             }
@@ -185,11 +194,7 @@ public:
             else if (deadline > clock_t::now()) { m_drain_condition.wait_until(lock, deadline); }
         }
     }
-    bool isStopped() const noexcept
-    {
-        const std::lock_guard lock {m_mutex};
-        return this->isStoppedLocked();
-    }
+    bool isStopped() const noexcept { const std::lock_guard lock {m_mutex}; return this->isStoppedLocked(); }
     // The host polls sources serially. Rotate after every source, including idle ones.
     std::error_code pollOneSource() noexcept
     {
@@ -198,17 +203,12 @@ public:
         const auto source_registration = m_source_registrations[m_next_source_index];
         m_next_source_index = (m_next_source_index + 1) % m_source_registrations.size();
         lock.unlock();
-        return source_registration.m_poll_f(source_registration.m_source_p);
+        return source_registration.driveOne();
     }
     ReadyEventStream & getReadyEventStream() noexcept { return m_stream; }
-    clock_t::time_point getWakeTime() const noexcept
-    {
-        const std::lock_guard lock {m_mutex};
-        return this->getWakeTimeLocked();
-    }
+    clock_t::time_point getWakeTime() const noexcept { const std::lock_guard lock {m_mutex}; return this->getWakeTimeLocked(); }
 private:
-    bool isStoppedLocked() const noexcept
-    { return m_phase != Phase::eStarting and m_active_count == 0 and m_claimed_count == 0; }
+    bool isStoppedLocked() const noexcept { return m_phase != Phase::eStarting and m_active_count == 0 and m_claimed_count == 0; }
     clock_t::time_point getWakeTimeLocked() const noexcept
     {
         if (m_phase != Phase::eStarted) { return clock_t::time_point::max(); }
@@ -216,50 +216,47 @@ private:
         const ReadyEvent * timer_p = m_timer_heap.top();
         return timer_p ? timer_p->m_wake_time : clock_t::time_point::max();
     }
-    void wake() noexcept
+    void wakeLocked() noexcept { m_drain_condition.notify_all(); m_wake_handle.wake(); }
+    bool needsStopLocked(const ReadyEvent & entry) const noexcept { return m_stopping and not entry.m_stop_delivered; }
+    void enqueueReadyLocked(ReadyEvent & entry, bool notify = true) noexcept
     {
-        m_drain_condition.notify_all();
-        m_wake_handle.wake();
+        if (not entry.m_active or entry.m_claimed or entry.m_queued) { return; }
+        if (not entry.m_ready and not this->needsStopLocked(entry)) { return; }
+        const bool was_empty = m_ready_queue.isEmpty();
+        m_ready_queue.pushBack(entry);
+        entry.m_queued = true;
+        if (notify and was_empty) { this->wakeLocked(); }
     }
-    bool needsStop(const ReadyEvent & entry) const noexcept { return m_stopping and not entry.m_stop_delivered; }
-    void queueReady(ReadyEvent & entry) noexcept
-    {
-        if (entry.m_active and not entry.m_claimed and not entry.m_queued
-            and (entry.m_ready or this->needsStop(entry))) {
-            const bool was_empty = m_ready_queue.isEmpty();
-            m_ready_queue.pushBack(entry);
-            entry.m_queued = true;
-            if (was_empty) { this->wake(); }
-        }
-    }
-    void queueStops() noexcept
-    {
-        for (ReadyEvent & entry : m_behavior_registrations) { this->queueReady(entry); }
-    }
+    void queueStopsLocked() noexcept { for (ReadyEvent & entry : m_behavior_registrations) { this->enqueueReadyLocked(entry); } }
     ReadyEvent * claimReady() noexcept
     {
         const std::lock_guard lock {m_mutex};
         if (m_phase != Phase::eStarted) { return nullptr; }
-        if (const ReadyEvent * timer_p = m_timer_heap.top(); timer_p and timer_p->m_wake_time <= clock_t::now()) {
-            auto & entry = *m_timer_heap.pop();
-            entry.m_ready = true;
-            this->queueReady(entry);
+        if (const ReadyEvent * timer_p = m_timer_heap.top()) {
+            const auto now = clock_t::now();
+            while (timer_p and timer_p->m_wake_time <= now) {
+                ReadyEvent & entry = *m_timer_heap.pop();
+                entry.m_wake_time = clock_t::time_point::max();
+                entry.m_ready = true;
+                this->enqueueReadyLocked(entry, false);
+                timer_p = m_timer_heap.top();
+            }
         }
-        auto * entry = m_ready_queue.pop();
-        if (entry) {
-            entry->m_queued = false;
-            entry->m_claimed = true;
+        ReadyEvent * entry_p = m_ready_queue.pop();
+        if (entry_p) {
+            entry_p->m_queued = false;
+            entry_p->m_claimed = true;
             ++m_claimed_count;
         }
-        return entry;
+        return entry_p;
     }
     std::error_code driveClaimed(ReadyEvent & entry) noexcept
     {
         std::unique_lock lock {m_mutex};
         if (not entry.m_claimed) { return std::make_error_code(std::errc::operation_not_permitted); }
-        std::error_code ec;
+        std::error_code ec {};
         if (entry.m_active) {
-            const bool stop = this->needsStop(entry);
+            const bool stop = this->needsStopLocked(entry);
             if (not stop) { entry.m_ready = false; }
             lock.unlock();
             if (stop) { entry.m_behavior.requestStop(); }
@@ -269,8 +266,8 @@ private:
         }
         entry.m_claimed = false;
         --m_claimed_count;
-        this->queueReady(entry);
-        if (m_stopping and m_active_count == 0 and m_claimed_count == 0) { this->wake(); }
+        this->enqueueReadyLocked(entry);
+        if (this->isStoppedLocked()) { this->wakeLocked(); }
         return ec;
     }
     void onNotification(ReadyEvent & entry, EventBehaviorSignal signal) noexcept
@@ -279,40 +276,35 @@ private:
         if (not entry.m_active) { return; }
         if (signal == EventBehaviorSignal::eReady) {
             entry.m_ready = true;
-            this->queueReady(entry);
+            this->enqueueReadyLocked(entry);
         } else {
             entry.m_active = false;
             --m_active_count;
+            entry.m_wake_time = clock_t::time_point::max();
             m_timer_heap.erase(entry);
-            this->wake();
+            this->wakeLocked();
         }
     }
     void onNotification(ReadyEvent & entry, clock_t::time_point deadline) noexcept
     {
         const std::lock_guard lock {m_mutex};
         if (not entry.m_active) { return; }
-        if (deadline == clock_t::time_point::max()) { m_timer_heap.erase(entry); return; }
-        const ReadyEvent * earliest = m_timer_heap.top();
-        const bool moved_earlier = not earliest or deadline < earliest->m_wake_time;
+        if (deadline == clock_t::time_point::max()) {
+            entry.m_wake_time = clock_t::time_point::max();
+            m_timer_heap.erase(entry);
+            return;
+        }
+        const ReadyEvent * earliest_p = m_timer_heap.top();
+        const bool moved_earlier = not earliest_p or deadline < earliest_p->m_wake_time;
         entry.m_wake_time = deadline;
         // create() reserves one timer per entry.
         (void)m_timer_heap.insert_or_update(entry);
-        if (moved_earlier) { this->wake(); }
-    }
-    void onNotification(ReadyEvent & entry, clock_t::duration delay) noexcept
-    {
-        auto deadline = clock_t::time_point::min();
-        if (delay > clock_t::duration::zero()) {
-            constexpr auto latest = clock_t::time_point::max() - clock_t::duration {1};
-            const auto now = clock_t::now();
-            deadline = now > latest - delay ? latest : now + delay;
-        }
-        this->onNotification(entry, deadline);
+        if (moved_earlier) { this->wakeLocked(); }
     }
     static void notify(void * state_p, EventBehaviorHandle::notification_t notification) noexcept
     {
         auto & entry = *static_cast<ReadyEvent *>(state_p);
-        std::visit([&entry](auto request) { entry.m_context.onNotification(entry, request); }, notification);
+        std::visit([&entry](auto request) noexcept { entry.m_context_p->onNotification(entry, request); }, notification);
     }
 private:
     WakeHandle m_wake_handle;
@@ -326,7 +318,7 @@ private:
     std::size_t m_active_count = 0;
     std::size_t m_claimed_count = 0;
     std::size_t m_next_source_index = 0;
-    std::error_code m_start_error;
+    std::error_code m_start_error {};
     Phase m_phase = Phase::eUncreated;
     bool m_stopping = false;
 };
@@ -334,5 +326,9 @@ private:
 using EventContext = BasicEventContext<>;
 using ReadyEventStream = EventContext::ReadyEventStream;
 using ReadyEvent = EventContext::ReadyEvent;
+
+template <typename ContextType = EventContext>
+StorageRequirements EventContextInfo::getStorageRequirements() const noexcept
+{ return ContextType::get_storage_requirements(*this); }
 
 } // namespace lcf::async

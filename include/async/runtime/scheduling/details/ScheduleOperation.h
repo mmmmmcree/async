@@ -1,10 +1,10 @@
 #pragma once
 
-#include <async/runtime/scheduling/declarations/concepts.h>
 #include <async/core/declarations/constructible.h>
 #include <async/execution/operations.h>
 #include <async/execution/queries.h>
 #include <async/protocol.h>
+#include <async/runtime/scheduling/declarations/concepts.h>
 
 #include <utility>
 
@@ -19,15 +19,12 @@ class ScheduleOperation
     using Executable = typename SchedulerHandle::executable_t;
     using Record = typename SchedulerHandle::record_t;
 private:
-    static void cancel(void * pointer) noexcept
+    static void cancel(void * state_p) noexcept
+    { exec::set_stopped(std::move(static_cast<ScheduleOperation *>(state_p)->m_receiver)); }
+    static void execute(void * state_p) noexcept
     {
-        ScheduleOperation & operation = *static_cast<ScheduleOperation *>(pointer);
-        exec::set_stopped(std::move(operation.m_receiver));
-    }
-    static void execute(void * pointer) noexcept
-    {
-        ScheduleOperation & operation = *static_cast<ScheduleOperation *>(pointer);
-        if (exec::get_stop_token(exec::get_env(operation.m_receiver)).stop_requested()) { cancel(pointer); return; }
+        auto & operation = *static_cast<ScheduleOperation *>(state_p);
+        if (exec::get_stop_token(exec::get_env(operation.m_receiver)).stop_requested()) { cancel(state_p); return; }
         exec::set_value(std::move(operation.m_receiver));
     }
 public:
@@ -35,7 +32,8 @@ public:
 public:
     ~ScheduleOperation() noexcept = default;
     ScheduleOperation() = delete;
-    ScheduleOperation(SchedulerHandle scheduler_handle, Receiver receiver) noexcept(all_nothrow_move_constructible_c<SchedulerHandle, Receiver>) :
+    ScheduleOperation(SchedulerHandle scheduler_handle, Receiver receiver) noexcept(
+        all_nothrow_move_constructible_c<SchedulerHandle, Receiver> and nothrow_constructible_from_c<Record, Executable &>) :
         m_scheduler_handle(std::move(scheduler_handle)), m_receiver(std::move(receiver)),
         m_executable(this, &execute, &cancel), m_record(m_executable) {}
     ScheduleOperation(const ScheduleOperation &) = delete;

@@ -5,19 +5,20 @@
 #include <async/core/driver/executor/BasicExecutor.h>
 #include <async/core/executable/AnyExecutableRef.h>
 #include <async/core/notify/SignalNotifier.h>
-#include <async/runtime/scheduling/SchedulingRecord.h>
 #include <async/core/sink/CancelExecutableSink.h>
 #include <async/core/sink/ExecuteExecutableSink.h>
 #include <async/queue/intrusive/mpmc/Queue.h>
 #include <async/runtime/ExecutionPort.h>
-#include <async/runtime/declarations/create_info.h>
 #include <async/runtime/SpawnHandle.h>
-#include <async/runtime/SubmissionSink.h>
 #include <async/runtime/SubmissionPort.h>
+#include <async/runtime/SubmissionSink.h>
 #include <async/runtime/WakeHandle.h>
 #include <async/runtime/declarations/concepts.h>
+#include <async/runtime/declarations/create_info.h>
 #include <async/runtime/details/ManagedOperationRuntime.h>
 #include <async/runtime/details/OperationScheduling.h>
+#include <async/runtime/details/error_handling.h>
+#include <async/runtime/scheduling/SchedulingRecord.h>
 
 #include <atomic>
 #include <cassert>
@@ -77,18 +78,18 @@ public:
     }
     explicit BasicOperationContext(WakeHandle wake_handle = {}) noexcept : m_context_signal(wake_handle) {}
     BasicOperationContext(const BasicOperationContext &) = delete;
+    BasicOperationContext(BasicOperationContext &&) = delete;
     BasicOperationContext & operator=(const BasicOperationContext &) = delete;
+    BasicOperationContext & operator=(BasicOperationContext &&) = delete;
 public:
     std::error_code create(OperationContextInfo info) noexcept
     {
         if (m_operation_scheduling) { return std::make_error_code(std::errc::operation_in_progress); }
         if (not info.isValid()) { return std::make_error_code(std::errc::invalid_argument); }
-        try {
+        const auto ec = details::try_to_expected([&] {
             m_operation_scheduling.emplace(info, m_context_coordinator, Notifier {m_context_signal});
-        } catch (const std::bad_alloc &) { return std::make_error_code(std::errc::not_enough_memory); }
-        catch (const std::length_error &) { return std::make_error_code(std::errc::value_too_large); }
-        catch (const std::system_error & error) { return error.code(); }
-        catch (...) { return errc::unexpected_exception; }
+        }).error_or(std::error_code {});
+        if (ec) { return ec; }
         m_domain_id = info.getDomainId();
         m_managed_operation_runtime.configure(info.getOperationMemoryResource());
         return {};
@@ -108,19 +109,20 @@ public:
     }
     SharedSubmissionPort getSubmissionPort() noexcept
     {
+        assert(m_operation_scheduling.has_value());
         auto & endpoint = m_operation_scheduling->getSharedSubmissionEndpoint();
         return SharedSubmissionPort {endpoint, m_domain_id, endpoint.getPriority()};
     }
     LocalSubmissionPort getSubmissionPort(PortToken port_token) noexcept
     {
-        assert(port_token.getDomainId() == m_domain_id);
+        assert(m_operation_scheduling.has_value() and port_token.getDomainId() == m_domain_id);
         auto & endpoint = m_operation_scheduling->getLocalSubmissionEndpoint(port_token.getIndex());
         return LocalSubmissionPort {endpoint, port_token, endpoint.getPriority()};
     }
     SharedExecutionPort getExecutionPort() noexcept { return SharedExecutionPort {*this}; }
     LocalExecutionPort getExecutionPort(PortToken port_token) noexcept
     {
-        assert(port_token.getDomainId() == m_domain_id);
+        assert(m_operation_scheduling.has_value() and port_token.getDomainId() == m_domain_id);
         return LocalExecutionPort {*this, port_token.getIndex()};
     }
     SpawnHandle getSpawnHandle() noexcept { return SpawnHandle {m_managed_operation_runtime}; }
@@ -130,18 +132,15 @@ public:
     bool isStopRequested() const noexcept { return m_context_coordinator.isStopRequested(); }
     std::error_code getErrorCode() const noexcept { return m_context_coordinator.getErrorCode(); }
     void closeManagedStarts() noexcept { m_managed_operation_runtime.close(); }
-    void requestStop() noexcept
-    {
-        m_context_coordinator.requestStop();
-        this->closeManagedStarts();
-    }
+    void requestStop() noexcept { m_context_coordinator.requestStop(); this->closeManagedStarts(); }
     std::error_code drain() noexcept
     {
         if (not m_operation_scheduling or this->isClosed()) { return this->getErrorCode(); }
         this->closeManagedStarts();
         while (not this->isClosed()) {
+            const auto observed = m_context_signal.observe();
             const auto report = this->driveOne();
-            if (not report.isSucceeded() and not this->isClosed()) { this->waitForWork(); }
+            if (not report.isSucceeded() and not this->isClosed()) { m_context_signal.wait(observed); }
         }
         return this->getErrorCode();
     }
@@ -159,13 +158,12 @@ private:
     ExecutionReport stepOwner(bool execute_shared) noexcept
     {
         if (not m_operation_scheduling or this->isClosed()) { return ExecutionReport::make_from_stopped(); }
-
         if (m_managed_operation_runtime.isClosedAndEmpty()) { m_context_coordinator.closeSubmissions(); }
+        // Assist with shared work only when requested via ExecutionPort or when no workers are running.
         const bool execute_work = not m_context_coordinator.isStopRequested() and (execute_shared or not m_workers_started);
         const auto report = execute_work ? m_operation_scheduling->executeOne() : ExecutionReport {};
         m_context_coordinator.reportErrorCode(report.getErrorCode());
         if (m_context_coordinator.isStopRequested() or m_context_coordinator.isFinished()) { this->stopRuntime(); }
-
         if (m_runtime_stopped and this->isEmpty()) {
             m_closed.store(true, std::memory_order_release);
             m_context_signal.notifyAll();
@@ -184,7 +182,6 @@ private:
         m_context_coordinator.reportErrorCode(report.getErrorCode());
         return report;
     }
-    void waitForWork() noexcept { m_context_signal.waitUntil(std::chrono::steady_clock::time_point::max()); }
 private:
     Signal m_context_signal;
     Coordinator m_context_coordinator {m_context_signal};
@@ -200,8 +197,6 @@ using OperationContext = BasicOperationContext<>;
 
 template <typename ContextType = OperationContext>
 ContextStorageRequirements OperationContextInfo::getStorageRequirements() const noexcept
-{
-    return ContextType::get_storage_requirements(*this);
-}
+{ return ContextType::get_storage_requirements(*this); }
 
 } // namespace lcf::async

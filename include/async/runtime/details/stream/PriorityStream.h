@@ -1,16 +1,13 @@
 #pragma once
 
 #include <async/core/policy/utils/selected.h>
-#include <async/runtime/scheduling/declarations/enums.h>
-#include <async/core/stream/declarations/concepts.h>
 #include <async/core/stream/utils/pull_any.h>
 #include <async/core/stream/utils/pull_one.h>
+#include <async/runtime/scheduling/declarations/enums.h>
 
 #include <algorithm>
 #include <array>
-#include <concepts>
 #include <span>
-#include <type_traits>
 #include <utility>
 
 namespace lcf::async::details {
@@ -30,8 +27,9 @@ public:
     ~PriorityStream() noexcept = default;
     PriorityStream() = delete;
     template <typename MakeBand>
-    requires std::same_as<std::invoke_result_t<MakeBand &, const Priority &>, Stream>
-    explicit PriorityStream(MakeBand make_band, SelectionPolicy policy = {}) :
+    requires std::invocable<MakeBand &, const Priority &>
+        and std::same_as<std::invoke_result_t<MakeBand &, const Priority &>, Stream>
+    explicit PriorityStream(MakeBand && make_band, SelectionPolicy policy = {}) :
         m_bands(make_bands(make_band, std::make_index_sequence<k_priority_count> {})), m_policy(std::move(policy)) {}
     PriorityStream(const PriorityStream &) = default;
     PriorityStream(PriorityStream &&) = default;
@@ -49,7 +47,7 @@ public:
     }
     void requeue(value_t & record) noexcept requires retry_stream_c<Stream>
     {
-        auto & stream = m_bands[static_cast<std::size_t>(record.getPriority())];
+        auto & stream = m_bands[priority_index(record.getPriority())];
         if constexpr (std::is_pointer_v<Stream>) { stream->requeue(record); }
         else { stream.requeue(record); }
     }

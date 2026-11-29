@@ -2,6 +2,7 @@
 
 #include <async/core/sink/declarations/concepts.h>
 
+#include <memory>
 #include <type_traits>
 #include <utility>
 
@@ -17,7 +18,7 @@ public:
     ~TrackedCompletionSink() noexcept = default;
     TrackedCompletionSink() = delete;
     TrackedCompletionSink(Sink sink, Coordinator & coordinator) noexcept(std::is_nothrow_move_constructible_v<Sink>) :
-        m_sink(std::move(sink)), m_coordinator_p(&coordinator) {}
+        m_sink(std::move(sink)), m_coordinator_p(std::addressof(coordinator)) {}
     TrackedCompletionSink(const TrackedCompletionSink &) = default;
     TrackedCompletionSink(TrackedCompletionSink &&) = default;
     TrackedCompletionSink & operator=(const TrackedCompletionSink &) = default;

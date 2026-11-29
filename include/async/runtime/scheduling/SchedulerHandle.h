@@ -1,9 +1,10 @@
 #pragma once
 
-#include <async/runtime/scheduling/details/ScheduleSender.h>
 #include <async/core/sink/declarations/concepts.h>
+#include <async/runtime/scheduling/details/ScheduleSender.h>
 
 #include <cstdint>
+#include <memory>
 
 LCF_ASYNC_EXPORT
 namespace lcf::async {
@@ -21,7 +22,7 @@ public:
     ~SchedulerHandle() noexcept = default;
     SchedulerHandle() = delete;
     SchedulerHandle(Sink & sink, std::uint32_t scheduler_index, Priority priority) noexcept :
-        m_sink_p(&sink), m_scheduler_index(scheduler_index), m_priority(priority) {}
+        m_sink_p(std::addressof(sink)), m_scheduler_index(scheduler_index), m_priority(priority) {}
     SchedulerHandle(const SchedulerHandle &) noexcept = default;
     SchedulerHandle(SchedulerHandle &&) noexcept = default;
     SchedulerHandle & operator=(const SchedulerHandle &) noexcept = default;

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <async/config/macros.h>
 #include <async/core/notify/declarations/concepts.h>
 #include <async/queue/declarations/concepts.h>
 #include <async/runtime/scheduling/declarations/enums.h>
@@ -13,6 +12,8 @@ LCF_ASYNC_EXPORT
 namespace lcf::async {
 
 template <producer_queue_c Queue, notify::notifier_c Notifier>
+requires std::default_initializable<Queue>
+    and requires(const typename Queue::value_t & record) { { record.getPriority() } noexcept -> std::same_as<Priority>; }
 class SubmissionSink
 {
     using QueueList = std::array<Queue, k_priority_count>;
@@ -34,7 +35,8 @@ public:
         if (not ec) { m_notifier.notifyAll(); }
         return ec;
     }
-    Queue & getQueue(Priority priority) noexcept { return m_queues[std::to_underlying(priority)]; }
+    Queue & getQueue(Priority priority) noexcept { return m_queues[details::priority_index(priority)]; }
+    const Queue & getQueue(Priority priority) const noexcept { return m_queues[details::priority_index(priority)]; }
 private:
     QueueList m_queues;
     Notifier m_notifier;

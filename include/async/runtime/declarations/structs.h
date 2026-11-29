@@ -18,8 +18,8 @@ struct StorageRequirements
     constexpr StorageRequirements & operator+=(StorageRequirements right) noexcept
     {
         if (right.m_size_in_bytes == 0) { return *this; }
-        const auto alignment = right.m_alignment;
-        const auto padding = (alignment - m_size_in_bytes % alignment) % alignment;
+        const std::size_t alignment = right.m_alignment;
+        const std::size_t padding = (alignment - m_size_in_bytes % alignment) % alignment;
         m_size_in_bytes += padding + right.m_size_in_bytes;
         m_alignment = std::max(m_alignment, alignment);
         return *this;
@@ -33,14 +33,16 @@ constexpr StorageRequirements operator+(StorageRequirements left, StorageRequire
 
 struct EventSourceRegistration
 {
-    void * m_source_p;
-    std::error_code (*m_poll_f)(void *) noexcept;
+    std::error_code driveOne() const noexcept { return m_poll_f(m_source_p); }
+
+    void * m_source_p = nullptr;
+    std::error_code (*m_poll_f)(void *) noexcept = nullptr;
 };
 
 struct SchedulerTargetBinding
 {
-    bool m_is_shared;
-    std::uint32_t m_port_index;
+    bool m_is_shared = false;
+    std::uint32_t m_port_index = 0;
 };
 
 struct ContextStorageRequirements

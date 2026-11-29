@@ -3,12 +3,13 @@
 #include <async/config/macros.h>
 #include <async/core/driver/declarations/concepts.h>
 #include <async/runtime/AnyEventBehaviorRef.h>
-#include <async/runtime/declarations/tokens.h>
 #include <async/runtime/declarations/structs.h>
+#include <async/runtime/declarations/tokens.h>
 #include <async/runtime/scheduling/declarations/enums.h>
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <memory_resource>
 #include <span>
@@ -22,9 +23,14 @@ namespace lcf::async {
 class EventContextInfo
 {
 public:
+    ~EventContextInfo() noexcept = default;
     EventContextInfo() noexcept = default;
     explicit EventContextInfo(std::pmr::memory_resource & configuration_resource) noexcept :
         m_behavior_refs(&configuration_resource), m_source_registrations(&configuration_resource) {}
+    EventContextInfo(const EventContextInfo &) = default;
+    EventContextInfo(EventContextInfo &&) noexcept = default;
+    EventContextInfo & operator=(const EventContextInfo &) = default;
+    EventContextInfo & operator=(EventContextInfo &&) = default;
 public:
     EventContextInfo & addBehavior(AnyEventBehaviorRef behavior_ref)
     {
@@ -39,16 +45,18 @@ public:
     template <driver_c Source>
     EventContextInfo & addSource(Source & source)
     {
-        auto * source_p = std::addressof(source);
+        auto * const source_p = std::addressof(source);
         if (std::ranges::find(m_source_registrations, source_p, &EventSourceRegistration::m_source_p) != m_source_registrations.end()) {
             throw std::invalid_argument("Event source already registered");
         }
-        m_source_registrations.push_back({source_p, [](void * p) noexcept { return static_cast<Source *>(p)->driveOne(); }});
+        m_source_registrations.push_back({source_p, [](void * state_p) noexcept { return static_cast<Source *>(state_p)->driveOne(); }});
         return *this;
     }
     EventContextInfo & setMemoryResource(std::pmr::memory_resource & resource) noexcept
-    { m_memory_resource_p = &resource; return *this; }
+    { m_memory_resource_p = std::addressof(resource); return *this; }
 public:
+    template <typename ContextType>
+    StorageRequirements getStorageRequirements() const noexcept;
     std::span<const AnyEventBehaviorRef> getBehaviors() const noexcept { return m_behavior_refs; }
     std::span<const EventSourceRegistration> getSources() const noexcept { return m_source_registrations; }
     std::pmr::memory_resource & getMemoryResource() const noexcept { return *m_memory_resource_p; }
@@ -97,9 +105,10 @@ public:
     OperationContextInfo & setDispatcherCount(std::uint32_t count) noexcept { m_dispatcher_count = count; return *this; }
     OperationContextInfo & setSharedPortPriority(Priority priority) noexcept { m_shared_priority = priority; return *this; }
     OperationContextInfo & setMemoryResources(std::pmr::memory_resource & runtime, std::pmr::memory_resource & workers) noexcept
-    { m_runtime_resource_p = &runtime; m_worker_resource_p = &workers; return *this; }
+    { m_runtime_resource_p = std::addressof(runtime); m_worker_resource_p = std::addressof(workers); return *this; }
     OperationContextInfo & setOperationMemoryResource(std::pmr::memory_resource & resource) noexcept
-    { m_operation_resource_p = &resource; return *this; }
+    { m_operation_resource_p = std::addressof(resource); return *this; }
+public:
     template <typename ContextType>
     ContextStorageRequirements getStorageRequirements() const noexcept;
     bool isValid() const noexcept { return m_domain_id != k_unbound_domain_id and m_dispatcher_count > 0; }
@@ -121,7 +130,7 @@ private:
     }
     SchedulerToken nextSchedulerToken() const
     {
-        if (not this->isValid()) { throw std::logic_error("OperationContextInfo has been moved from"); }
+        if (m_domain_id == k_unbound_domain_id) { throw std::logic_error("OperationContextInfo has been moved from"); }
         return SchedulerToken {m_domain_id, static_cast<std::uint32_t>(m_targets.size())};
     }
 private:

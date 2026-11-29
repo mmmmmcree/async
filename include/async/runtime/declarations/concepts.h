@@ -1,16 +1,6 @@
 #pragma once
 
 #include <async/config/macros.h>
-#include <async/runtime/declarations/structs.h>
-#include <async/runtime/EventBehaviorHandle.h>
-#include <async/runtime/SpawnHandle.h>
-#include <async/runtime/details/ContextCoordinator.h>
-#include <async/runtime/details/ContextSignal.h>
-#include <async/runtime/details/sink/TrackedCompletionSink.h>
-#include <async/runtime/details/sink/DispatchRequestSink.h>
-#include <async/runtime/details/stream/DispatchRequestStream.h>
-#include <async/runtime/details/stream/PriorityStream.h>
-#include <async/runtime/details/stream/WorkStealingStream.h>
 #include <async/core/driver/declarations/concepts.h>
 #include <async/core/driver/dispatcher/declarations/concepts.h>
 #include <async/core/driver/executor/declarations/concepts.h>
@@ -18,14 +8,23 @@
 #include <async/core/notify/declarations/concepts.h>
 #include <async/core/policy/RoundRobin.h>
 #include <async/core/policy/WeightedPriority.h>
-#include <async/queue/declarations/concepts.h>
-#include <async/runtime/scheduling/declarations/concepts.h>
-#include <async/runtime/scheduling/declarations/enums.h>
 #include <async/core/sink/declarations/concepts.h>
 #include <async/core/worker/thread/declarations/concepts.h>
+#include <async/queue/declarations/concepts.h>
+#include <async/runtime/EventBehaviorHandle.h>
+#include <async/runtime/SpawnHandle.h>
+#include <async/runtime/declarations/structs.h>
+#include <async/runtime/details/ContextCoordinator.h>
+#include <async/runtime/details/ContextSignal.h>
+#include <async/runtime/details/sink/DispatchRequestSink.h>
+#include <async/runtime/details/sink/TrackedCompletionSink.h>
+#include <async/runtime/details/stream/DispatchRequestStream.h>
+#include <async/runtime/details/stream/PriorityStream.h>
+#include <async/runtime/details/stream/WorkStealingStream.h>
+#include <async/runtime/scheduling/declarations/concepts.h>
+#include <async/runtime/scheduling/declarations/enums.h>
 
 #include <memory_resource>
-#include <span>
 #include <type_traits>
 
 namespace lcf::async::details {
@@ -91,6 +90,7 @@ concept operation_context_component_assembly_c = requires(Submission & submissio
     requires std::constructible_from<Submission, Notifier> and std::constructible_from<Target, Notifier>;
     { submission.getQueue(priority) } noexcept -> std::same_as<SubmissionQueue &>;
     { target.getQueue(priority) } noexcept -> std::same_as<ExecutionQueue &>;
+    requires sink_c<ExecuteSink> and (not rejecting_sink_c<ExecuteSink>);
     requires sink_c<CancelSink> and (not rejecting_sink_c<CancelSink>);
     requires std::same_as<typename ExecuteSink::value_t, Record> and std::same_as<typename CancelSink::value_t, Record>;
     requires std::default_initializable<ExecuteSink> and std::default_initializable<CancelSink>;

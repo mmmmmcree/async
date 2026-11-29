@@ -1,5 +1,20 @@
 #pragma once
 
+#include <async/runtime/declarations/concepts.h>
+#include <async/runtime/declarations/create_info.h>
+#include <async/runtime/declarations/structs.h>
+#include <async/runtime/declarations/tokens.h>
+#include <async/runtime/scheduling/declarations/concepts.h>
+#include <async/runtime/scheduling/declarations/enums.h>
+#include <async/runtime/scheduling/SchedulerHandle.h>
+#include <async/runtime/scheduling/SchedulingRecord.h>
+#include <async/runtime/AnyEventBehaviorRef.h>
+#include <async/runtime/EventBehaviorHandle.h>
 #include <async/runtime/EventContext.h>
+#include <async/runtime/ExecutionPort.h>
 #include <async/runtime/OperationContext.h>
+#include <async/runtime/PreparedOperation.h>
+#include <async/runtime/SpawnHandle.h>
+#include <async/runtime/SubmissionPort.h>
+#include <async/runtime/SubmissionSink.h>
 #include <async/runtime/WakeHandle.h>

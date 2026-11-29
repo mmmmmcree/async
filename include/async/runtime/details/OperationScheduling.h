@@ -1,18 +1,19 @@
 #pragma once
 
-#include <async/runtime/declarations/create_info.h>
+#include <async/core/stream/utils/pull_all.h>
+#include <async/queue/utils/drain.h>
 #include <async/runtime/declarations/concepts.h>
+#include <async/runtime/declarations/create_info.h>
+#include <async/runtime/declarations/structs.h>
 #include <async/runtime/details/DispatchingExecutor.h>
+#include <async/runtime/details/WorkerPool.h>
+#include <async/runtime/details/containers/FixedCapacityList.h>
 #include <async/runtime/details/sink/SubmissionEndpointSink.h>
 #include <async/runtime/details/sink/TrackedCompletionSink.h>
-#include <async/runtime/details/WorkerPool.h>
-#include <async/runtime/declarations/structs.h>
-#include <async/runtime/details/containers/FixedCapacityList.h>
-#include <async/queue/utils/drain.h>
 #include <async/runtime/scheduling/declarations/enums.h>
-#include <async/core/stream/utils/pull_all.h>
 
 #include <algorithm>
+#include <cassert>
 #include <mutex>
 #include <span>
 #include <utility>
@@ -38,6 +39,7 @@ class OperationScheduling
     using Cancellation = TrackedCompletionSink<Cancel, Coordinator>;
     using Executor = typename Components::template executor_t<ExecutionStream, Completion>;
     using Dispatcher = typename Components::template dispatcher_t<RequestStream, DispatchSink>;
+
     struct StorageCounts
     {
         std::size_t m_ports;
@@ -46,33 +48,29 @@ class OperationScheduling
         std::size_t m_scheduler_targets;
 
         std::size_t getSharedTargetCount() const noexcept { return std::max<std::size_t>(m_workers, 1); }
-        std::size_t getRequestInputCount() const noexcept
-        { return (m_ports + m_dispatchers) * k_priority_count; }
-        std::size_t getExecutionInputCount() const noexcept
-        { return (m_ports + this->getSharedTargetCount()) * k_priority_count; }
+        std::size_t getRequestInputCount() const noexcept { return (m_ports + m_dispatchers) * k_priority_count; }
+        std::size_t getExecutionInputCount() const noexcept { return (m_ports + this->getSharedTargetCount()) * k_priority_count; }
         std::size_t getExecutorCount() const noexcept { return 1 + m_workers + m_ports; }
     };
     static StorageCounts get_storage_counts(const OperationContextInfo & info) noexcept
-    {
-        return {info.getPortPriorities().size(), info.getWorkerCount(), info.getDispatcherCount(), info.getTargets().size()};
-    }
-public:
-    using submission_endpoint_t = SubmissionEndpointSink<Submission, Coordinator>;
-private:
+    { return {info.getPortPriorities().size(), info.getWorkerCount(), info.getDispatcherCount(), info.getTargets().size()}; }
+
     // Every priority has one queue per input endpoint, in the same endpoint order.
     template <typename Queue>
     static std::span<Queue *> inputs_for_priority(std::span<Queue *> inputs, Priority priority) noexcept
     {
-        const auto band_size = inputs.size() / k_priority_count;
-        return inputs.subspan(static_cast<std::size_t>(priority) * band_size, band_size);
+        assert(inputs.size() % k_priority_count == 0);
+        const std::size_t band_size = inputs.size() / k_priority_count;
+        return inputs.subspan(priority_index(priority) * band_size, band_size);
     }
 
     class ExecutionComponent
     {
     public:
         ~ExecutionComponent() noexcept = default;
-        ExecutionComponent(std::span<ExecutionQueue *> queues, std::size_t local, Coordinator & coordinator) :
-            m_stream([=](Priority priority) { return ExecutionBand {inputs_for_priority(queues, priority), local}; }),
+        ExecutionComponent() = delete;
+        ExecutionComponent(std::span<ExecutionQueue *> queues, std::size_t local_index, Coordinator & coordinator) :
+            m_stream([=](Priority priority) { return ExecutionBand {inputs_for_priority(queues, priority), local_index}; }),
             m_executor(m_stream, Completion {Execute {}, coordinator}) {}
         ExecutionComponent(const ExecutionComponent &) = delete;
         ExecutionComponent(ExecutionComponent &&) = delete;
@@ -89,6 +87,7 @@ private:
     {
     public:
         ~DispatchComponent() noexcept = default;
+        DispatchComponent() = delete;
         DispatchComponent(std::span<SubmissionQueue *> inputs, std::span<ExecutionTarget *> targets,
             std::span<ExecutionTarget> shared_targets) :
             m_stream([=](Priority priority) { return RequestBand {inputs_for_priority(inputs, priority)}; }),
@@ -106,16 +105,17 @@ private:
             return m_dispatcher.dispatchOne();
         }
         void cancelRemaining(Cancellation & sink) noexcept
-        {
-            for (Record & record : utils::pull_all(m_stream)) { sink.receive(record); }
-        }
+        { for (Record & record : utils::pull_all(m_stream)) { sink.receive(record); } }
     private:
         RequestStream m_stream;
         Dispatcher m_dispatcher;
         std::mutex m_mutex;
     };
+
     using SharedExecutor = DispatchingExecutor<DispatchComponent, ExecutionComponent, policy::RoundRobin>;
     using Pool = WorkerPool<SharedExecutor, Coordinator, typename Components::thread_handle_t>;
+public:
+    using submission_endpoint_t = SubmissionEndpointSink<Submission, Coordinator>;
 public:
     static StorageRequirements get_storage_requirements(const OperationContextInfo & info) noexcept
     {
@@ -142,11 +142,12 @@ public:
     OperationScheduling & operator=(OperationScheduling &&) = delete;
 public:
     submission_endpoint_t & getSharedSubmissionEndpoint() noexcept { return m_submissions.front(); }
-    submission_endpoint_t & getLocalSubmissionEndpoint(std::size_t port) noexcept { return m_submissions[port + 1]; }
+    submission_endpoint_t & getLocalSubmissionEndpoint(std::size_t port) noexcept
+    { assert(port + 1 < m_submissions.size()); return m_submissions[port + 1]; }
     ExecutionReport executeOne() noexcept { return m_owner_executor.executeOne(); }
     ExecutionReport executeOne(std::size_t port) noexcept
-    { return std::span {m_executors}.last(m_local_targets.size())[port].executeOne(); }
-    bool hasWorkers() const noexcept { return not m_workers.empty(); }
+    { assert(port < m_local_targets.size()); return std::span {m_executors}.last(m_local_targets.size())[port].executeOne(); }
+    bool hasWorkers() const noexcept { return not m_workers.isEmpty(); }
     template <thread_launcher_c<typename Components::thread_handle_t> Launcher>
     std::error_code startWorkers(Launcher & launcher) noexcept { return m_workers.start(launcher); }
     void joinWorkers() noexcept { m_workers.join(); }
@@ -172,7 +173,7 @@ private:
     SharedExecutor assemble(const OperationContextInfo & info, Coordinator & coordinator, Notifier notifier)
     {
         m_submissions.emplace_back(info.getSharedPortPriority(), notifier, coordinator);
-        for (Priority priority : info.getPortPriorities()) {
+        for (const Priority priority : info.getPortPriorities()) {
             m_submissions.emplace_back(priority, notifier, coordinator);
             m_local_targets.emplace_back(notifier);
         }
@@ -186,30 +187,31 @@ private:
     }
     std::span<ExecutionQueue *> appendExecutionInputs(std::span<ExecutionTarget> targets)
     {
-        const auto first = m_execution_inputs.size();
-        for (Priority priority : k_priorities) {
+        const std::size_t first = m_execution_inputs.size();
+        for (const Priority priority : k_priorities) {
             for (ExecutionTarget & target : targets) { m_execution_inputs.emplace_back(&target.getQueue(priority)); }
         }
         return std::span {m_execution_inputs}.subspan(first);
     }
-    void createExecutors(std::size_t workers, Coordinator & coordinator)
+    void createExecutors(std::size_t worker_count, Coordinator & coordinator)
     {
         const auto shared_inputs = this->appendExecutionInputs(m_shared_targets);
-        m_executors.emplace_back(shared_inputs, 0, coordinator); // owner
-        for (std::size_t worker = 0; worker < workers; ++worker) {
+        // Executor 0 serves the owner; executors [1, worker_count] serve workers; the tail serves local ports.
+        m_executors.emplace_back(shared_inputs, 0, coordinator);
+        for (std::size_t worker = 0; worker < worker_count; ++worker) {
             m_executors.emplace_back(shared_inputs, (worker + 1) % m_shared_targets.size(), coordinator);
         }
         for (ExecutionTarget & target : m_local_targets) {
             m_executors.emplace_back(this->appendExecutionInputs({&target, 1}), 0, coordinator);
         }
     }
-    void createDispatchers(std::size_t count)
+    void createDispatchers(std::size_t dispatcher_count)
     {
-        for (std::size_t dispatcher = 0; dispatcher < count; ++dispatcher) {
-            const auto first = m_request_inputs.size();
-            for (Priority priority : k_priorities) {
+        for (std::size_t dispatcher = 0; dispatcher < dispatcher_count; ++dispatcher) {
+            const std::size_t first = m_request_inputs.size();
+            for (const Priority priority : k_priorities) {
                 m_request_inputs.emplace_back(&m_submissions.front().getQueue(priority));
-                for (std::size_t port = dispatcher + 1; port < m_submissions.size(); port += count) {
+                for (std::size_t port = dispatcher + 1; port < m_submissions.size(); port += dispatcher_count) {
                     m_request_inputs.emplace_back(&m_submissions[port].getQueue(priority));
                 }
             }

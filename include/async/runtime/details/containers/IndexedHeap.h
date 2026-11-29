@@ -3,7 +3,7 @@
 #include <async/runtime/declarations/structs.h>
 #include <async/runtime/details/containers/FixedCapacityList.h>
 
-#include <concepts>
+#include <cassert>
 #include <limits>
 #include <memory>
 #include <system_error>
@@ -39,12 +39,11 @@ public:
     IndexedHeap & operator=(const IndexedHeap &) = delete;
     IndexedHeap & operator=(IndexedHeap && other) noexcept
     {
-        if (this != &other) {
-            this->clear();
-            m_values = std::move(other.m_values);
-            m_compare = std::move(other.m_compare);
-            m_position = std::move(other.m_position);
-        }
+        if (this == &other) { return *this; }
+        this->clear();
+        m_values = std::move(other.m_values);
+        m_compare = std::move(other.m_compare);
+        m_position = std::move(other.m_position);
         return *this;
     }
 public:
@@ -59,7 +58,7 @@ public:
             if (this->size() == this->capacity()) { return std::make_error_code(std::errc::no_buffer_space); }
             index = this->size();
             m_values.emplace_back(std::addressof(value));
-        }
+        } else { assert(index < this->size() and m_values[index] == std::addressof(value)); }
         this->repair(index);
         return {};
     }
@@ -67,7 +66,12 @@ public:
     {
         const size_type index = m_position(value);
         if (index == npos) { return; }
-        this->swap_values(index, this->size() - 1);
+        assert(index < this->size() and m_values[index] == std::addressof(value));
+        const size_type last = this->size() - 1;
+        if (index != last) {
+            m_values[index] = m_values[last];
+            m_position(*m_values[index]) = index;
+        }
         m_values.pop_back();
         m_position(value) = npos;
         if (index < this->size()) { this->repair(index); }
@@ -84,9 +88,9 @@ public:
         m_values.clear();
     }
 private:
-    bool comes_before(size_type left, size_type right) noexcept
+    bool comesBefore(size_type left, size_type right) noexcept
     { return m_compare(std::as_const(*m_values[left]), std::as_const(*m_values[right])); }
-    void swap_values(size_type left, size_type right) noexcept
+    void swapValues(size_type left, size_type right) noexcept
     {
         std::swap(m_values[left], m_values[right]);
         m_position(*m_values[left]) = left;
@@ -94,17 +98,17 @@ private:
     }
     void repair(size_type index) noexcept
     {
-        while (index) {
+        while (index > 0) {
             const size_type parent = (index - 1) / 2;
-            if (not this->comes_before(index, parent)) { break; }
-            this->swap_values(index, parent);
+            if (not this->comesBefore(index, parent)) { break; }
+            this->swapValues(index, parent);
             index = parent;
         }
         while (index < this->size() / 2) {
             size_type child = 2 * index + 1;
-            if (child + 1 < this->size() and this->comes_before(child + 1, child)) { ++child; }
-            if (not this->comes_before(child, index)) { break; }
-            this->swap_values(index, child);
+            if (child + 1 < this->size() and this->comesBefore(child + 1, child)) { ++child; }
+            if (not this->comesBefore(child, index)) { break; }
+            this->swapValues(index, child);
             index = child;
         }
     }
