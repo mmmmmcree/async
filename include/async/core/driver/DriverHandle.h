@@ -17,7 +17,7 @@ public:
     DriverHandle & operator=(const DriverHandle &) noexcept = default;
     DriverHandle & operator=(DriverHandle &&) noexcept = default;
 public:
-    std::error_code driveOne() noexcept { return m_driver_p->driveOne(); }
+    StepReport driveOne() noexcept { return m_driver_p->driveOne(); }
 private:
     Driver * m_driver_p;
 };

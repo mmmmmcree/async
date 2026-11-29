@@ -1,5 +1,13 @@
 #pragma once
 
+#include <async/core/driver/dispatcher/BasicDispatcher.h>
+#include <async/core/driver/executor/BasicExecutor.h>
+#include <async/core/executable/AnyExecutableRef.h>
+#include <async/core/notify/declarations/concepts.h>
+#include <async/core/policy/RoundRobin.h>
+#include <async/core/policy/WeightedPriority.h>
+#include <async/core/sink/CancelExecutableSink.h>
+#include <async/core/sink/ExecuteExecutableSink.h>
 #include <async/core/stream/utils/pull_all.h>
 #include <async/queue/utils/drain.h>
 #include <async/runtime/declarations/concepts.h>
@@ -8,8 +16,14 @@
 #include <async/runtime/details/DispatchingExecutor.h>
 #include <async/runtime/details/WorkerPool.h>
 #include <async/runtime/details/containers/FixedCapacityList.h>
-#include <async/runtime/details/sink/SubmissionEndpointSink.h>
+#include <async/runtime/details/sink/DispatchRequestSink.h>
+#include <async/runtime/details/sink/PriorityQueueSink.h>
+#include <async/runtime/details/sink/SubmissionSink.h>
 #include <async/runtime/details/sink/TrackedCompletionSink.h>
+#include <async/runtime/details/stream/DispatchRequestStream.h>
+#include <async/runtime/details/stream/PriorityStream.h>
+#include <async/runtime/details/stream/WorkStealingStream.h>
+#include <async/runtime/scheduling/SchedulingRecord.h>
 #include <async/runtime/scheduling/declarations/enums.h>
 
 #include <algorithm>
@@ -20,25 +34,30 @@
 
 namespace lcf::async::details {
 
-template <typename Components, typename Coordinator, notify::notifier_c Notifier>
+template <
+    typename ThreadHandle,
+    template <typename> typename SubmissionQueue,
+    template <typename> typename ExecutionQueue,
+    typename Coordinator,
+    notify::notifier_c Notifier>
 class OperationScheduling
 {
-    using Record = typename Components::record_t;
-    using SubmissionQueue = typename Components::submission_queue_t;
-    using ExecutionQueue = typename Components::execution_queue_t;
-    using Submission = typename Components::template submission_sink_t<SubmissionQueue, Notifier>;
-    using ExecutionTarget = typename Components::template submission_sink_t<ExecutionQueue, Notifier>;
-    using DispatchSink = ContextDispatchSink<ExecutionTarget>;
-    using RequestBand = ContextRequestBand<SubmissionQueue>;
-    using RequestStream = ContextPriorityStream<RequestBand>;
-    using ExecutionBand = ContextExecutionBand<ExecutionQueue>;
-    using ExecutionStream = ContextPriorityStream<ExecutionBand>;
-    using Execute = typename Components::template execute_sink_t<Record>;
-    using Cancel = typename Components::template cancel_sink_t<Record>;
+    using Record = SchedulingRecord<AnyExecutableRef>;
+    using RequestQueue = SubmissionQueue<Record>;
+    using WorkQueue = ExecutionQueue<Record>;
+    using RequestTarget = PriorityQueueSink<RequestQueue, Notifier>;
+    using ExecutionTarget = PriorityQueueSink<WorkQueue, Notifier>;
+    using DispatchSink = DispatchRequestSink<ExecutionTarget, policy::RoundRobin>;
+    using RequestBand = DispatchRequestStream<RequestQueue, policy::RoundRobin, policy::RoundRobin>;
+    using RequestStream = PriorityStream<RequestBand, policy::WeightedPriority<4, 2, 1>>;
+    using ExecutionBand = WorkStealingStream<WorkQueue, policy::RoundRobin>;
+    using ExecutionStream = PriorityStream<ExecutionBand, policy::WeightedPriority<4, 2, 1>>;
+    using Execute = ExecuteExecutableSink<Record>;
+    using Cancel = CancelExecutableSink<Record>;
     using Completion = TrackedCompletionSink<Execute, Coordinator>;
     using Cancellation = TrackedCompletionSink<Cancel, Coordinator>;
-    using Executor = typename Components::template executor_t<ExecutionStream, Completion>;
-    using Dispatcher = typename Components::template dispatcher_t<RequestStream, DispatchSink>;
+    using Executor = BasicExecutor<ExecutionStream, Completion>;
+    using Dispatcher = BasicDispatcher<RequestStream, DispatchSink>;
 
     struct StorageCounts
     {
@@ -69,7 +88,7 @@ class OperationScheduling
     public:
         ~ExecutionComponent() noexcept = default;
         ExecutionComponent() = delete;
-        ExecutionComponent(std::span<ExecutionQueue *> queues, std::size_t local_index, Coordinator & coordinator) :
+        ExecutionComponent(std::span<WorkQueue *> queues, std::size_t local_index, Coordinator & coordinator) :
             m_stream([=](Priority priority) { return ExecutionBand {inputs_for_priority(queues, priority), local_index}; }),
             m_executor(m_stream, Completion {Execute {}, coordinator}) {}
         ExecutionComponent(const ExecutionComponent &) = delete;
@@ -77,7 +96,8 @@ class OperationScheduling
         ExecutionComponent & operator=(const ExecutionComponent &) = delete;
         ExecutionComponent & operator=(ExecutionComponent &&) = delete;
     public:
-        ExecutionReport executeOne() noexcept { return m_executor.executeOne(); }
+        StepReport executeOne() noexcept { return m_executor.executeOne(); }
+        bool isEmpty() const noexcept { return m_stream.isEmpty(); }
     private:
         ExecutionStream m_stream;
         Executor m_executor;
@@ -88,7 +108,7 @@ class OperationScheduling
     public:
         ~DispatchComponent() noexcept = default;
         DispatchComponent() = delete;
-        DispatchComponent(std::span<SubmissionQueue *> inputs, std::span<ExecutionTarget *> targets,
+        DispatchComponent(std::span<RequestQueue *> inputs, std::span<ExecutionTarget *> targets,
             std::span<ExecutionTarget> shared_targets) :
             m_stream([=](Priority priority) { return RequestBand {inputs_for_priority(inputs, priority)}; }),
             m_dispatcher(m_stream, DispatchSink {targets, shared_targets}) {}
@@ -97,34 +117,39 @@ class OperationScheduling
         DispatchComponent & operator=(const DispatchComponent &) = delete;
         DispatchComponent & operator=(DispatchComponent &&) = delete;
     public:
-        DispatchReport dispatchOne() noexcept
+        StepReport dispatchOne() noexcept
         {
             // A contended dispatcher can still have queued requests. Wait for its
             // current step so a worker cannot mistake contention for no work.
             const std::lock_guard lock {m_mutex};
             return m_dispatcher.dispatchOne();
         }
+        bool isEmpty() const noexcept
+        {
+            const std::lock_guard lock {m_mutex};
+            return m_stream.isEmpty();
+        }
         void cancelRemaining(Cancellation & sink) noexcept
         { for (Record & record : utils::pull_all(m_stream)) { sink.receive(record); } }
     private:
         RequestStream m_stream;
         Dispatcher m_dispatcher;
-        std::mutex m_mutex;
+        mutable std::mutex m_mutex;
     };
 
     using SharedExecutor = DispatchingExecutor<DispatchComponent, ExecutionComponent, policy::RoundRobin>;
-    using Pool = WorkerPool<SharedExecutor, Coordinator, typename Components::thread_handle_t>;
+    using Pool = WorkerPool<SharedExecutor, Coordinator, ThreadHandle>;
 public:
-    using submission_endpoint_t = SubmissionEndpointSink<Submission, Coordinator>;
+    using submission_sink_t = SubmissionSink<RequestTarget, Coordinator>;
 public:
     static StorageRequirements get_storage_requirements(const OperationContextInfo & info) noexcept
     {
         const auto counts = get_storage_counts(info);
-        return StorageRequirements::for_type<submission_endpoint_t>(counts.m_ports + 1)
+        return StorageRequirements::for_type<submission_sink_t>(counts.m_ports + 1)
             + StorageRequirements::for_type<ExecutionTarget>(counts.m_ports)
             + StorageRequirements::for_type<ExecutionTarget>(counts.getSharedTargetCount())
-            + StorageRequirements::for_type<SubmissionQueue *>(counts.getRequestInputCount())
-            + StorageRequirements::for_type<ExecutionQueue *>(counts.getExecutionInputCount())
+            + StorageRequirements::for_type<RequestQueue *>(counts.getRequestInputCount())
+            + StorageRequirements::for_type<WorkQueue *>(counts.getExecutionInputCount())
             + StorageRequirements::for_type<ExecutionTarget *>(counts.m_scheduler_targets)
             + StorageRequirements::for_type<DispatchComponent>(counts.m_dispatchers)
             + StorageRequirements::for_type<ExecutionComponent>(counts.getExecutorCount());
@@ -141,20 +166,27 @@ public:
     OperationScheduling & operator=(const OperationScheduling &) = delete;
     OperationScheduling & operator=(OperationScheduling &&) = delete;
 public:
-    submission_endpoint_t & getSharedSubmissionEndpoint() noexcept { return m_submissions.front(); }
-    submission_endpoint_t & getLocalSubmissionEndpoint(std::size_t port) noexcept
+    submission_sink_t & getSharedSubmissionSink() noexcept { return m_submissions.front(); }
+    submission_sink_t & getLocalSubmissionSink(std::size_t port) noexcept
     { assert(port + 1 < m_submissions.size()); return m_submissions[port + 1]; }
-    ExecutionReport executeOne() noexcept { return m_owner_executor.executeOne(); }
-    ExecutionReport executeOne(std::size_t port) noexcept
+    StepReport executeOne() noexcept { return m_owner_executor.executeOne(); }
+    StepReport executeOne(std::size_t port) noexcept
     { assert(port < m_local_targets.size()); return std::span {m_executors}.last(m_local_targets.size())[port].executeOne(); }
+    bool isSharedIdle() const noexcept
+    {
+        return m_executors.front().isEmpty()
+            and std::ranges::all_of(m_dispatchers, [](const DispatchComponent & dispatcher) noexcept { return dispatcher.isEmpty(); });
+    }
+    bool isPortIdle(std::size_t port) const noexcept
+    { assert(port < m_local_targets.size()); return std::span {m_executors}.last(m_local_targets.size())[port].isEmpty(); }
     bool hasWorkers() const noexcept { return not m_workers.isEmpty(); }
-    template <thread_launcher_c<typename Components::thread_handle_t> Launcher>
+    template <thread_launcher_c<ThreadHandle> Launcher>
     std::error_code startWorkers(Launcher & launcher) noexcept { return m_workers.start(launcher); }
     void joinWorkers() noexcept { m_workers.join(); }
     void cancelRemaining() noexcept
     {
         for (DispatchComponent & dispatcher : m_dispatchers) { dispatcher.cancelRemaining(m_cancellation); }
-        for (ExecutionQueue * queue_p : m_execution_inputs) {
+        for (WorkQueue * queue_p : m_execution_inputs) {
             for (Record & record : queue::utils::drain(*queue_p)) { m_cancellation.receive(record); }
         }
     }
@@ -185,7 +217,7 @@ private:
         this->createDispatchers(info.getDispatcherCount());
         return SharedExecutor {m_dispatchers, m_executors.front()};
     }
-    std::span<ExecutionQueue *> appendExecutionInputs(std::span<ExecutionTarget> targets)
+    std::span<WorkQueue *> appendExecutionInputs(std::span<ExecutionTarget> targets)
     {
         const std::size_t first = m_execution_inputs.size();
         for (const Priority priority : k_priorities) {
@@ -220,11 +252,11 @@ private:
     }
 private:
     Cancellation m_cancellation;
-    FixedCapacityList<submission_endpoint_t> m_submissions;
+    FixedCapacityList<submission_sink_t> m_submissions;
     FixedCapacityList<ExecutionTarget> m_local_targets;
     FixedCapacityList<ExecutionTarget> m_shared_targets;
-    FixedCapacityList<SubmissionQueue *> m_request_inputs;
-    FixedCapacityList<ExecutionQueue *> m_execution_inputs;
+    FixedCapacityList<RequestQueue *> m_request_inputs;
+    FixedCapacityList<WorkQueue *> m_execution_inputs;
     FixedCapacityList<ExecutionTarget *> m_scheduler_targets;
     FixedCapacityList<DispatchComponent> m_dispatchers;
     FixedCapacityList<ExecutionComponent> m_executors;

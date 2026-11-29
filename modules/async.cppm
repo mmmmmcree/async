@@ -9,15 +9,19 @@ module;
 #include <cstdint>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <expected>
+#include <functional>
 #include <memory_resource>
 #include <mutex>
+#include <new>
 #include <optional>
-#include <semaphore>
 #include <span>
 #include <stdexcept>
+#include <stop_token>
 #include <system_error>
 #include <thread>
+#include <tuple>
 #include <variant>
 #include <vector>
 

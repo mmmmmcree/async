@@ -2,7 +2,6 @@
 
 #include <async/config/macros.h>
 #include <async/core/driver/BasicDriver.h>
-#include <async/core/driver/dispatcher/declarations/structs.h>
 
 #include <atomic>
 
@@ -22,12 +21,12 @@ public:
     BasicDispatcher & operator=(const BasicDispatcher &) = delete;
     BasicDispatcher & operator=(BasicDispatcher &&) = delete;
 public:
-    DispatchReport dispatchOne() noexcept
+    StepReport dispatchOne() noexcept
     {
         if (m_driving.test_and_set(std::memory_order_acquire)) { return {}; }
-        const auto ec = m_driver.driveOne();
+        const auto report = m_driver.driveOne();
         m_driving.clear(std::memory_order_release);
-        return DispatchReport::make_from_drive_result(ec);
+        return report.getErrorCode() == std::errc::no_buffer_space ? StepReport {} : report;
     }
 private:
     BasicDriver<Stream, Sink> m_driver;

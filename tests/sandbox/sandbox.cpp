@@ -80,7 +80,7 @@ int main()
     const auto caller_thread = std::this_thread::get_id();
     auto local_port = operation_context.getExecutionPort(caller_port_token);
     while (not done.stop_requested()) {
-        if (not local_port.waitAndExecuteOne(done.get_token())) { break; }
+        if (not local_port.waitAndExecuteOne(done.get_token()).isSucceeded()) { break; }
     }
 
     if (not done.stop_requested()) { operation_context.requestStop(); }

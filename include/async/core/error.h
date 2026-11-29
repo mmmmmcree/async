@@ -10,7 +10,6 @@ namespace lcf::async {
 enum class errc
 {
     unexpected_exception = 1,
-    no_work = 3,
 };
 
 namespace details {
@@ -30,7 +29,6 @@ public:
     {
         switch (static_cast<errc>(value)) {
         case errc::unexpected_exception: return "unexpected exception";
-        case errc::no_work: return "no work available";
         }
         return "unknown async error";
     }

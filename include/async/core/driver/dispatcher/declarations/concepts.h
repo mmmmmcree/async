@@ -1,7 +1,7 @@
 #pragma once
 
 #include <async/config/macros.h>
-#include <async/core/driver/dispatcher/declarations/structs.h>
+#include <async/core/driver/declarations/structs.h>
 
 #include <concepts>
 
@@ -10,7 +10,7 @@ namespace lcf::async {
 
 template <typename Dispatcher>
 concept request_dispatcher_c = requires(Dispatcher & dispatcher) {
-    { dispatcher.dispatchOne() } noexcept -> std::same_as<DispatchReport>;
+    { dispatcher.dispatchOne() } noexcept -> std::same_as<StepReport>;
 };
 
 } // namespace lcf::async

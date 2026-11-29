@@ -25,20 +25,20 @@ public:
     DispatchingExecutor & operator=(const DispatchingExecutor &) = delete;
     DispatchingExecutor & operator=(DispatchingExecutor &&) = delete;
 public:
-    ExecutionReport executeOne() noexcept
+    StepReport executeOne() noexcept
     {
-        const DispatchReport dispatch_report = this->dispatchOne();
-        if (const auto ec = dispatch_report.getErrorCode()) { return ExecutionReport::make_from_error_code(ec); }
-        const ExecutionReport execution_report = m_executor_p->executeOne();
+        const StepReport dispatch_report = this->dispatchOne();
+        if (const auto ec = dispatch_report.getErrorCode()) { return StepReport::make_from_error_code(ec); }
+        const StepReport execution_report = m_executor_p->executeOne();
         if (execution_report.isFailed() or execution_report.isStopped()) { return execution_report; }
         const bool succeeded = dispatch_report.isSucceeded() or execution_report.isSucceeded();
-        return succeeded ? ExecutionReport::make_from_succeeded(execution_report.getExecutedCount()) : ExecutionReport {};
+        return succeeded ? StepReport::make_from_succeeded(execution_report.getCount()) : StepReport {};
     }
 private:
-    DispatchReport dispatchOne() noexcept
+    StepReport dispatchOne() noexcept
     {
         for (Dispatcher & dispatcher : m_dispatchers | utils::selected(m_dispatch_selection)) {
-            const DispatchReport report = dispatcher.dispatchOne();
+            const StepReport report = dispatcher.dispatchOne();
             if (not report.isIdle()) { return report; }
         }
         return {};

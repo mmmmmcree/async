@@ -7,7 +7,7 @@
 
 namespace lcf::async::details {
 
-class ManagedOperationRuntime;
+class OperationScope;
 
 } // namespace lcf::async::details
 
@@ -16,7 +16,7 @@ namespace lcf::async {
 
 class PreparedOperation
 {
-    friend class details::ManagedOperationRuntime;
+    friend class details::OperationScope;
     using OperationFunction = void (*)(void *) noexcept;
 public:
     using consuming_operation_concept = exec::details::consuming_operation_t;

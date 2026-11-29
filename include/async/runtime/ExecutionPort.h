@@ -1,7 +1,7 @@
 #pragma once
 
 #include <async/config/macros.h>
-#include <async/core/driver/executor/declarations/structs.h>
+#include <async/core/driver/declarations/structs.h>
 
 #include <cstddef>
 #include <memory>
@@ -24,19 +24,24 @@ public:
     ExecutionPort & operator=(const ExecutionPort &) noexcept = default;
     ExecutionPort & operator=(ExecutionPort &&) noexcept = default;
 public:
-    ExecutionReport executeOne() noexcept
+    StepReport executeOne() noexcept
     {
         if constexpr (is_owner) { return m_context_p->stepOwner(true); }
         else { return m_context_p->executeOne(m_index); }
     }
-    ExecutionReport waitAndExecuteOne(std::stop_token stop = {}) noexcept
+    bool canWait() const noexcept
+    {
+        if constexpr (is_owner) { return m_context_p->canWaitOwner(true); }
+        else { return m_context_p->canWaitPort(m_index); }
+    }
+    StepReport waitAndExecuteOne(std::stop_token stop = {}) noexcept
     {
         const std::stop_callback wake {stop, [context_p = m_context_p]() noexcept { context_p->m_context_signal.notifyAll(); }};
         while (true) {
             const auto observed = m_context_p->m_context_signal.observe();
-            if (stop.stop_requested()) { return ExecutionReport::make_from_stopped(); }
-            const ExecutionReport report = this->executeOne();
-            if (report.getExecutedCount() or report.isStopped() or report.isFailed()) { return report; }
+            if (stop.stop_requested()) { return StepReport::make_from_stopped(); }
+            const StepReport report = this->executeOne();
+            if (report.getCount() or report.isStopped() or report.isFailed()) { return report; }
             if (report.isSucceeded()) { continue; }
             m_context_p->m_context_signal.wait(observed);
         }

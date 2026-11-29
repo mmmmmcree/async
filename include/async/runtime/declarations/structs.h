@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <system_error>
 
 LCF_ASYNC_EXPORT
 namespace lcf::async {
@@ -30,14 +29,6 @@ struct StorageRequirements
 };
 
 constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept { return left += right; }
-
-struct EventSourceRegistration
-{
-    std::error_code driveOne() const noexcept { return m_poll_f(m_source_p); }
-
-    void * m_source_p = nullptr;
-    std::error_code (*m_poll_f)(void *) noexcept = nullptr;
-};
 
 struct SchedulerTargetBinding
 {

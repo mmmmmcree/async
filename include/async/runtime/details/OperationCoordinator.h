@@ -4,24 +4,27 @@
 #include <async/core/sink/declarations/concepts.h>
 #include <async/runtime/details/ActivityGate.h>
 
+#include <atomic>
+#include <cstdint>
 #include <memory>
-#include <mutex>
+#include <system_error>
 
 namespace lcf::async::details {
 
 template <notify::signal_c Signal>
-class ContextCoordinator
+class OperationCoordinator
 {
+    enum class ErrorState : std::uint8_t { eNone, eWriting, eReady };
 public:
     using observation_t = typename Signal::observation_t;
 public:
-    ~ContextCoordinator() noexcept = default;
-    ContextCoordinator() = delete;
-    explicit ContextCoordinator(Signal & signal) noexcept : m_signal_p(std::addressof(signal)) {}
-    ContextCoordinator(const ContextCoordinator &) = delete;
-    ContextCoordinator(ContextCoordinator &&) = delete;
-    ContextCoordinator & operator=(const ContextCoordinator &) = delete;
-    ContextCoordinator & operator=(ContextCoordinator &&) = delete;
+    ~OperationCoordinator() noexcept = default;
+    OperationCoordinator() = delete;
+    explicit OperationCoordinator(Signal & signal) noexcept : m_signal_p(std::addressof(signal)) {}
+    OperationCoordinator(const OperationCoordinator &) = delete;
+    OperationCoordinator(OperationCoordinator &&) = delete;
+    OperationCoordinator & operator=(const OperationCoordinator &) = delete;
+    OperationCoordinator & operator=(OperationCoordinator &&) = delete;
 public:
     template <rejecting_sink_c Sink>
     std::error_code trySubmit(Sink & sink, typename Sink::value_t & record) noexcept
@@ -31,7 +34,7 @@ public:
         m_outstanding.fetch_add(1, std::memory_order_acq_rel);
         const auto ec = sink.receive(record);
         if (ec) { this->complete(); }
-        m_submissions.leave();
+        (void)m_submissions.leave();
         return ec;
     }
     void complete() noexcept
@@ -54,15 +57,30 @@ public:
     }
     bool isStopRequested() const noexcept { return m_executions.isClosed(); }
     bool beginExecution() noexcept { return m_executions.tryEnter(); }
-    void endExecution() noexcept { m_executions.leave(); }
+    void endExecution() noexcept { (void)m_executions.leave(); }
     void waitForExecutions() const noexcept { m_executions.waitUntilQuiescent(); }
     void reportErrorCode(std::error_code ec) noexcept
     {
         if (not ec) { return; }
-        { const std::lock_guard guard {m_error_mutex}; if (not m_error_code) { m_error_code = ec; } }
+        ErrorState expected = ErrorState::eNone;
+        if (m_error_state.compare_exchange_strong(expected, ErrorState::eWriting,
+                std::memory_order_acq_rel, std::memory_order_relaxed)) {
+            m_error_code = ec;
+            m_error_state.store(ErrorState::eReady, std::memory_order_release);
+            m_error_state.notify_all();
+        }
         this->requestStop();
     }
-    std::error_code getErrorCode() const noexcept { const std::lock_guard guard {m_error_mutex}; return m_error_code; }
+    std::error_code getErrorCode() const noexcept
+    {
+        ErrorState state = m_error_state.load(std::memory_order_acquire);
+        if (state == ErrorState::eNone) { return {}; }
+        while (state == ErrorState::eWriting) {
+            m_error_state.wait(ErrorState::eWriting, std::memory_order_acquire);
+            state = m_error_state.load(std::memory_order_acquire);
+        }
+        return m_error_code;
+    }
     bool isEmpty() const noexcept { return m_outstanding.load(std::memory_order_acquire) == 0; }
     bool isFinished() const noexcept { return m_submissions.isClosedAndQuiescent() and this->isEmpty(); }
     observation_t observe() const noexcept { return m_signal_p->observe(); }
@@ -72,7 +90,7 @@ private:
     ActivityGate m_submissions;
     ActivityGate m_executions;
     std::atomic<std::uint64_t> m_outstanding {0};
-    mutable std::mutex m_error_mutex;
+    std::atomic<ErrorState> m_error_state {ErrorState::eNone};
     std::error_code m_error_code {};
 };
 
@@ -82,7 +100,7 @@ class ExecutionGuard
 public:
     ~ExecutionGuard() noexcept { if (m_entered) { m_coordinator_p->endExecution(); } }
     ExecutionGuard() = delete;
-    explicit ExecutionGuard(ContextCoordinator<Signal> & coordinator) noexcept :
+    explicit ExecutionGuard(OperationCoordinator<Signal> & coordinator) noexcept :
         m_coordinator_p(std::addressof(coordinator)), m_entered(coordinator.beginExecution()) {}
     ExecutionGuard(const ExecutionGuard &) = delete;
     ExecutionGuard(ExecutionGuard &&) = delete;
@@ -91,7 +109,7 @@ public:
 public:
     explicit operator bool() const noexcept { return m_entered; }
 private:
-    ContextCoordinator<Signal> * m_coordinator_p;
+    OperationCoordinator<Signal> * m_coordinator_p;
     bool m_entered;
 };
 

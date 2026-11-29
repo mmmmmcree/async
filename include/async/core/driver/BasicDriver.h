@@ -25,7 +25,7 @@ public:
     BasicDriver & operator=(const BasicDriver &) = default;
     BasicDriver & operator=(BasicDriver &&) = default;
 public:
-    std::error_code driveOne() noexcept { return utils::drive_one(*m_stream_p, m_sink); }
+    StepReport driveOne() noexcept { return utils::drive_one(*m_stream_p, m_sink); }
 private:
     Stream * m_stream_p;
     Sink m_sink;

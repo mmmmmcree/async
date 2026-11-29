@@ -2,7 +2,6 @@
 
 #include <async/config/macros.h>
 #include <async/core/driver/BasicDriver.h>
-#include <async/core/driver/executor/declarations/structs.h>
 
 LCF_ASYNC_EXPORT
 namespace lcf::async {
@@ -20,7 +19,7 @@ public:
     BasicExecutor & operator=(const BasicExecutor &) = default;
     BasicExecutor & operator=(BasicExecutor &&) = default;
 public:
-    ExecutionReport executeOne() noexcept { return ExecutionReport::make_from_drive_result(m_driver.driveOne()); }
+    StepReport executeOne() noexcept { return m_driver.driveOne(); }
 private:
     BasicDriver<Stream, Sink> m_driver;
 };

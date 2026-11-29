@@ -7,7 +7,7 @@
 LCF_ASYNC_EXPORT
 namespace lcf::async {
 
-enum class ExecutionResult : std::uint8_t
+enum class StepResult : std::uint8_t
 {
     eIdle,
     eSucceeded,

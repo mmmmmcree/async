@@ -40,7 +40,7 @@ public:
         while (true) {
             const auto observed = m_coordinator_p->observe();
             if (m_coordinator_p->isStopRequested()) { return; }
-            const ExecutionReport report = m_executor.executeOne();
+            const StepReport report = m_executor.executeOne();
             if (report.isSucceeded()) { continue; }
             if (report.isFailed()) { m_coordinator_p->reportErrorCode(report.getErrorCode()); return; }
             if (report.isStopped() or m_coordinator_p->isFinished()) { return; }

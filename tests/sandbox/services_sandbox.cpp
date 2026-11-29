@@ -12,13 +12,13 @@
 #include <fstream>
 #include <iostream>
 #include <memory_resource>
-#include <new>
-#include <optional>
 #include <random>
+#include <semaphore>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <utility>
 
 namespace async = lcf::async;
@@ -39,24 +39,22 @@ class Heartbeat
 public:
     std::error_code start(async::EventBehaviorHandle behavior_handle) noexcept
     {
-        m_behavior_handle = behavior_handle;
         m_started_at = Clock::now();
-        m_behavior_handle->wakeAt(m_started_at + k_heartbeat_interval);
+        behavior_handle.wakeAt(m_started_at + k_heartbeat_interval);
         return {};
     }
-    std::error_code driveOne() noexcept
+    async::StepReport driveOne(async::EventBehaviorHandle behavior_handle) noexcept
     {
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - m_started_at);
         ++m_beats;
         std::cout << std::format("Heartbeat {}/{} at {} ms\n", m_beats, k_heartbeat_count, elapsed.count());
-        if (m_beats == k_heartbeat_count) { this->requestStop(); }
-        else { m_behavior_handle->wakeAt(m_started_at + k_heartbeat_interval * (m_beats + 1)); }
-        return {};
+        if (m_beats == k_heartbeat_count) { this->requestStop(behavior_handle); }
+        else { behavior_handle.wakeAt(m_started_at + (m_beats + 1) * k_heartbeat_interval); }
+        return async::StepReport::make_from_succeeded();
     }
-    void requestStop() noexcept { m_behavior_handle->notifyStopped(); }
+    void requestStop(async::EventBehaviorHandle behavior_handle) noexcept { behavior_handle.notifyStopped(); }
     unsigned getBeatCount() const noexcept { return m_beats; }
 private:
-    std::optional<async::EventBehaviorHandle> m_behavior_handle;
     Clock::time_point m_started_at;
     unsigned m_beats = 0;
 };
@@ -84,59 +82,96 @@ public:
     const FilePaths m_paths;
 };
 
-struct FileChangeSource
+class FileChangeSource
 {
-    std::error_code driveOne() noexcept
+    class SoftwareWaitBackend
     {
-        const auto report = m_watcher.poll();
-        if (not report) { return report.error(); }
-        if (not report->m_changed or m_observed_count == m_written_count) { return async::errc::no_work; }
-        m_observed_count = m_written_count;
-        m_behavior_handle->notifyReady();
-        return {};
+    public:
+        explicit SoftwareWaitBackend(const fs::path &) noexcept {}
+        std::error_code waitUntil(Clock::time_point deadline) noexcept
+        {
+            const bool acquired = deadline == Clock::time_point::max()
+                ? (m_semaphore.acquire(), true)
+                : m_semaphore.try_acquire_until(deadline);
+            if (acquired) { m_pending.store(false, std::memory_order_release); }
+            return {};
+        }
+        void wake() noexcept
+        {
+            if (not m_pending.exchange(true, std::memory_order_acq_rel)) { m_semaphore.release(); }
+        }
+    private:
+        std::atomic<bool> m_pending {false};
+        std::binary_semaphore m_semaphore {0};
+    };
+    using Backend = std::conditional_t<sandbox::FileWatcher::k_supported, sandbox::FileWatcher, SoftwareWaitBackend>;
+public:
+    FileChangeSource(const fs::path & directory, const std::size_t & written_count) :
+        m_backend(directory), m_written_count(written_count)
+    {
+        if constexpr (sandbox::FileWatcher::k_supported) {
+            if (const auto ec = m_backend.startWatching()) { throw std::system_error(ec); }
+        }
     }
-
-    sandbox::FileWatcher & m_watcher;
+public:
+    async::StepReport driveOne(async::EventBehaviorHandle behavior_handle) noexcept
+    {
+        if constexpr (sandbox::FileWatcher::k_supported) {
+            const auto report = m_backend.poll();
+            if (not report) { return async::StepReport::make_from_error_code(report.error()); }
+            if (not report->m_changed or m_observed_count == m_written_count) { return {}; }
+        } else if (m_observed_count == m_written_count) {
+            return {};
+        }
+        m_observed_count = m_written_count;
+        behavior_handle.notifyReady();
+        return async::StepReport::make_from_succeeded();
+    }
+    std::error_code waitUntil(Clock::time_point deadline) noexcept
+    {
+        if (deadline == Clock::time_point::min()) { return {}; }
+        return m_backend.waitUntil(deadline);
+    }
+    bool canWait() const noexcept
+    {
+        if constexpr (sandbox::FileWatcher::k_supported) { return true; }
+        return m_observed_count == m_written_count;
+    }
+    void wake() noexcept { m_backend.wake(); }
+    std::size_t getObservedCount() const noexcept { return m_observed_count; }
+private:
+    Backend m_backend;
     const std::size_t & m_written_count;
-    std::optional<async::EventBehaviorHandle> m_behavior_handle;
     std::size_t m_observed_count = 0;
 };
 
-template <typename Factory>
 class FileChangeBehavior
 {
 public:
-    FileChangeBehavior(FileChangeSource & source, Factory factory, bool paced) :
-        m_source(source), m_factory(std::move(factory)), m_paced(paced) {}
+    FileChangeBehavior(const FileChangeSource & source, async::AnyOperationFactoryRef<std::size_t> factory, bool paced) :
+        m_source(source), m_factory(factory), m_paced(paced) {}
 public:
-    std::error_code start(async::EventBehaviorHandle behavior_handle, async::SpawnHandle spawn_handle) noexcept
+    std::error_code start() noexcept { return {}; }
+    async::StepReport driveOne(async::EventBehaviorHandle behavior_handle, async::OperationSpawnHandle spawn_handle) noexcept
     {
-        m_source.m_behavior_handle = behavior_handle;
-        m_spawn_handle = spawn_handle;
-        return {};
-    }
-    std::error_code driveOne() noexcept
-    {
-        if (m_submitted_count == m_source.m_observed_count) { return async::errc::no_work; }
-        if (m_paced and m_in_flight.load(std::memory_order_acquire)) { return async::errc::no_work; }
-        auto operation = m_spawn_handle.spawn([&] { return m_factory(m_submitted_count); },
-            [this, behavior_handle = *m_source.m_behavior_handle]() noexcept {
+        if (m_submitted_count == m_source.getObservedCount()) { return {}; }
+        if (m_paced and m_in_flight.load(std::memory_order_acquire)) { return {}; }
+        auto operation = spawn_handle.spawn(m_factory, m_submitted_count,
+            [this, behavior_handle]() noexcept {
                 if (not m_paced) { return; }
                 m_in_flight.store(false, std::memory_order_release);
                 behavior_handle.notifyReady();
             });
-        if (not operation) { return operation.error(); }
+        if (not operation) { return async::StepReport::make_from_error_code(operation.error()); }
         if (m_paced) { m_in_flight.store(true, std::memory_order_relaxed); }
         ex::start(std::move(*operation));
-        if (++m_submitted_count == k_file_contents.size()) { this->requestStop(); }
-        else if (not m_paced and m_submitted_count < m_source.m_observed_count) { m_source.m_behavior_handle->notifyReady(); }
-        return {};
+        if (++m_submitted_count == k_file_contents.size()) { behavior_handle.notifyStopped(); }
+        else if (not m_paced and m_submitted_count < m_source.getObservedCount()) { behavior_handle.notifyReady(); }
+        return async::StepReport::make_from_succeeded();
     }
-    void requestStop() noexcept { m_source.m_behavior_handle->notifyStopped(); }
 private:
-    FileChangeSource & m_source;
-    async::SpawnHandle m_spawn_handle {};
-    Factory m_factory;
+    const FileChangeSource & m_source;
+    async::AnyOperationFactoryRef<std::size_t> m_factory;
     bool m_paced;
     std::size_t m_submitted_count = 0;
     std::atomic<bool> m_in_flight {false};
@@ -183,21 +218,18 @@ struct WordCountReceiver
 bool run_services(std::uint32_t worker_count, bool paced)
 {
     SampleFiles files;
-    sandbox::FileWatcher watcher {files.m_directory};
-    async::notify::SemaphoreEvent software_event;
-    auto & wait_source = [&]() -> auto & {
-        if constexpr (sandbox::FileWatcher::k_supported) { return watcher; }
-        else { return software_event; }
-    }();
     Heartbeat heartbeat;
-    const async::WakeHandle wake_handle {wait_source};
-    async::EventContext event_context {wake_handle};
-    async::OperationContext operation_context {wake_handle};
-    async::OperationContextInfo info;
+    async::EventContextInfo event_ctx_info;
+    async::OperationContextInfo operation_ctx_info;
+    async::EventContext event_context;
+    async::OperationContext operation_context;
     auto & memory = *std::pmr::new_delete_resource();
-    info.setMemoryResources(memory, memory).setWorkerCount(worker_count);
-    const auto shared_scheduler_token = info.addSharedScheduler();
-    const auto local_port_token = info.addPort();
+    operation_ctx_info
+        .setMemoryResources(memory, memory)
+        .setWorkerCount(worker_count)
+        .setWakeTarget(event_context);
+    const auto shared_scheduler_token = operation_ctx_info.addSharedScheduler();
+    const auto local_port_token = operation_ctx_info.addPort();
 
     const auto local_thread = std::this_thread::get_id();
     std::array<std::atomic<bool>, k_file_contents.size()> results {};
@@ -209,61 +241,44 @@ bool run_services(std::uint32_t worker_count, bool paced)
         return std::pair {std::move(sender), WordCountReceiver {results[index], index, local_thread, worker_count == 0}};
     };
     std::size_t files_written = 0;
-    FileChangeSource file_source {watcher, files_written};
-    FileChangeBehavior file_behavior {file_source, make_work, paced};
-    const auto check = [](std::error_code ec) {
-        if (ec and ec != async::errc::no_work) { throw std::system_error(ec); }
-        return not ec;
-    };
-    async::EventContextInfo event_info;
-    event_info.setMemoryResource(memory).addBehavior(heartbeat);
-    if constexpr (sandbox::FileWatcher::k_supported) {
-        event_info.addBehavior(file_behavior).addSource(file_source);
-        check(watcher.startWatching());
-    }
-    check(event_context.create(event_info));
-    check(operation_context.create(std::move(info)));
+    FileChangeSource file_source {files.m_directory, files_written};
+    FileChangeBehavior file_behavior {file_source, async::AnyOperationFactoryRef<std::size_t> {make_work}, paced};
+    event_ctx_info
+        .setMemoryResource(memory)
+        .setSpawnTarget(operation_context)
+        .addBehavior(heartbeat)
+        .addBehavior(file_behavior)
+        .addSource(file_source, file_behavior)
+        .setWakeTarget(file_source);
+    if (const auto ec = event_context.create(std::move(event_ctx_info))) { throw std::system_error(ec); }
+    if (const auto ec = operation_context.create(std::move(operation_ctx_info))) { throw std::system_error(ec); }
 
-    struct Shutdown
-    {
-        async::EventContext & m_event_context;
-        async::OperationContext & m_operation_context;
-        ~Shutdown()
-        {
-            m_operation_context.requestStop();
-            (void)m_operation_context.drain();
-            (void)m_event_context.drain();
-        }
-    } shutdown {event_context, operation_context};
-
-    check(operation_context.start());
-    check(event_context.start(operation_context.getSpawnHandle()));
+    async::ContextGuard guard {event_context, operation_context};
+    if (const auto ec = operation_context.start()) { throw std::system_error(ec); }
+    if (const auto ec = event_context.start()) { throw std::system_error(ec); }
 
     auto local_port = operation_context.getExecutionPort(local_port_token);
-    const auto deadline = Clock::now() + 10s;
-    while (not operation_context.isClosed() and Clock::now() < deadline) {
-        const bool source_progress = check(event_context.pollOneSource());
-        auto * ready_event_p = event_context.getReadyEventStream().pullOne();
-        if (ready_event_p) { check(ready_event_p->driveOne()); }
-        if (event_context.isStopped()) { operation_context.closeManagedStarts(); }
-        const auto shared_step = operation_context.driveOne();
-        check(shared_step.getErrorCode());
-        const auto local_step = local_port.executeOne();
-        check(local_step.getErrorCode());
-        if constexpr (sandbox::FileWatcher::k_supported) {
-            if (files_written < k_file_write_beats.size() and heartbeat.getBeatCount() >= k_file_write_beats[files_written]) {
-                std::ofstream output {files.m_paths[files_written]};
-                output << k_file_contents[files_written] << '\n';
-                output.close();
-                if (not output) { throw std::runtime_error("Cannot write sample file"); }
-                ++files_written;
-            }
+    while (guard.isRunning()) {
+        const async::StepReport source_step_report = event_context.pollOneSource();
+        if (const auto ec = source_step_report.getErrorCode()) { throw std::system_error(ec); }
+        const async::StepReport event_step_report = event_context.driveOne();
+        if (const auto ec = event_step_report.getErrorCode()) { throw std::system_error(ec); }
+        const async::StepReport shared_step_report = operation_context.driveOne();
+        if (const auto ec = shared_step_report.getErrorCode()) { throw std::system_error(ec); }
+        const async::StepReport local_step_report = local_port.executeOne();
+        if (const auto ec = local_step_report.getErrorCode()) { throw std::system_error(ec); }
+        if (files_written < k_file_write_beats.size() and heartbeat.getBeatCount() >= k_file_write_beats[files_written]) {
+            std::ofstream output {files.m_paths[files_written]};
+            output << k_file_contents[files_written] << '\n';
+            output.close();
+            if (not output) { throw std::runtime_error("Cannot write sample file"); }
+            ++files_written;
         }
-        if (operation_context.isClosed() or source_progress or ready_event_p or shared_step.isSucceeded() or local_step.isSucceeded()) { continue; }
-        check(wait_source.waitUntil(std::min(deadline, event_context.getWakeTime())));
+        if (async::can_wait(file_source, event_context, operation_context, local_port)) {
+            if (const auto ec = file_source.waitUntil(event_context.getWakeTime())) { throw std::system_error(ec); }
+        }
     }
-    return operation_context.isClosed() and event_context.isStopped() and (not sandbox::FileWatcher::k_supported
-        or std::ranges::all_of(results, [](const auto & result) { return result.load(); }));
+    return heartbeat.getBeatCount() == k_heartbeat_count and std::ranges::all_of(results, [](const auto & result) { return result.load(); });
 }
 
 int main(int argc, char ** argv)

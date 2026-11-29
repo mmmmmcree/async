@@ -9,22 +9,22 @@
 namespace lcf::async::details {
 
 template <rejecting_sink_c Sink, typename Coordinator>
-class SubmissionEndpointSink
+class SubmissionSink
 {
 public:
     using value_t = typename Sink::value_t;
 public:
-    ~SubmissionEndpointSink() noexcept = default;
-    SubmissionEndpointSink() = delete;
+    ~SubmissionSink() noexcept = default;
+    SubmissionSink() = delete;
     template <typename Notifier>
     requires std::constructible_from<Sink, Notifier &&>
-    SubmissionEndpointSink(Priority priority, Notifier notifier, Coordinator & coordinator) noexcept(
+    SubmissionSink(Priority priority, Notifier notifier, Coordinator & coordinator) noexcept(
         std::is_nothrow_constructible_v<Sink, Notifier &&>) :
         m_sink(std::move(notifier)), m_coordinator_p(std::addressof(coordinator)), m_priority(priority) {}
-    SubmissionEndpointSink(const SubmissionEndpointSink &) = delete;
-    SubmissionEndpointSink(SubmissionEndpointSink &&) = delete;
-    SubmissionEndpointSink & operator=(const SubmissionEndpointSink &) = delete;
-    SubmissionEndpointSink & operator=(SubmissionEndpointSink &&) = delete;
+    SubmissionSink(const SubmissionSink &) = delete;
+    SubmissionSink(SubmissionSink &&) = delete;
+    SubmissionSink & operator=(const SubmissionSink &) = delete;
+    SubmissionSink & operator=(SubmissionSink &&) = delete;
 public:
     Priority getPriority() const noexcept { return m_priority; }
     auto & getQueue(Priority priority) noexcept { return m_sink.getQueue(priority); }
