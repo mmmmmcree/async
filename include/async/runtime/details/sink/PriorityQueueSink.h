@@ -5,6 +5,8 @@
 #include <async/runtime/scheduling/declarations/enums.h>
 
 #include <array>
+#include <memory>
+#include <system_error>
 #include <type_traits>
 #include <utility>
 
@@ -35,10 +37,35 @@ public:
         return ec;
     }
     Queue & getQueue(Priority priority) noexcept { return m_queues[priority_index(priority)]; }
-    const Queue & getQueue(Priority priority) const noexcept { return m_queues[priority_index(priority)]; }
 private:
     QueueList m_queues;
     Notifier m_notifier;
+};
+
+template <producer_queue_c Queue, notify::notifier_c Notifier, typename Coordinator>
+class SubmissionSink
+{
+    using Target = PriorityQueueSink<Queue, Notifier>;
+public:
+    using value_t = typename Target::value_t;
+public:
+    ~SubmissionSink() noexcept = default;
+    SubmissionSink() = delete;
+    SubmissionSink(Priority priority, Notifier notifier, Coordinator & coordinator) noexcept(
+        std::is_nothrow_constructible_v<Target, Notifier &&>) :
+        m_sink(std::move(notifier)), m_coordinator_p(std::addressof(coordinator)), m_priority(priority) {}
+    SubmissionSink(const SubmissionSink &) = delete;
+    SubmissionSink(SubmissionSink &&) = delete;
+    SubmissionSink & operator=(const SubmissionSink &) = delete;
+    SubmissionSink & operator=(SubmissionSink &&) = delete;
+public:
+    Priority getPriority() const noexcept { return m_priority; }
+    Queue & getQueue(Priority priority) noexcept { return m_sink.getQueue(priority); }
+    std::error_code receive(value_t & record) noexcept { return m_coordinator_p->trySubmit(m_sink, record); }
+private:
+    Target m_sink;
+    Coordinator * m_coordinator_p;
+    Priority m_priority;
 };
 
 } // namespace lcf::async::details

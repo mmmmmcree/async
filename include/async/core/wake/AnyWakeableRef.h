@@ -1,14 +1,14 @@
 #pragma once
 
 #include <async/config/macros.h>
-#include <async/core/notify/declarations/concepts.h>
+#include <async/core/wake/declarations/concepts.h>
 
 #include <concepts>
 #include <memory>
 #include <type_traits>
 
 LCF_ASYNC_EXPORT
-namespace lcf::async::notify {
+namespace lcf::async {
 
 // The borrowed wake target must outlive every notifier using this reference.
 // Its wake() publishes a pending wakeup without blocking or re-entering callers.
@@ -33,4 +33,4 @@ private:
     void (*m_wake_f)(void *) noexcept = nullptr;
 };
 
-} // namespace lcf::async::notify
+} // namespace lcf::async

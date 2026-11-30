@@ -3,10 +3,8 @@
 #include <async/config/macros.h>
 
 #include <array>
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <utility>
 
 LCF_ASYNC_EXPORT
 namespace lcf::async {
@@ -20,9 +18,12 @@ inline constexpr std::array k_priorities {Priority::eHigh, Priority::eNormal, Pr
 
 constexpr std::size_t priority_index(Priority priority) noexcept
 {
-    const auto index = static_cast<std::size_t>(std::to_underlying(priority));
-    assert(index < k_priorities.size());
-    return index;
+    switch (priority) {
+        case Priority::eHigh: return 0;
+        case Priority::eNormal: return 1;
+        case Priority::eLow: return 2;
+    }
+    return 1;
 }
 
 } // namespace details

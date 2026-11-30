@@ -2,8 +2,10 @@
 
 #include <async/config/macros.h>
 #include <async/core/executable/declarations/concepts.h>
+#include <async/queue/declarations/concepts.h>
 #include <async/runtime/scheduling/declarations/enums.h>
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 
@@ -36,6 +38,35 @@ private:
     SchedulingRecord * m_next_p = nullptr;
     std::uint32_t m_scheduler_index = 0;
     Priority m_priority = Priority::eNormal;
+};
+
+template <cancellable_executable_c Executable, template <typename, typename> typename TimedQueue>
+class TimedSchedulingRecord
+{
+    using Link = queue::intrusive::ordered_link_t<TimedQueue, TimedSchedulingRecord>;
+public:
+    using clock_t = std::chrono::steady_clock;
+    using executable_t = Executable;
+    using link_t = Link;
+public:
+    ~TimedSchedulingRecord() noexcept = default;
+    TimedSchedulingRecord() = delete;
+    TimedSchedulingRecord(Executable & executable, clock_t::time_point deadline) noexcept :
+        m_executable_p(std::addressof(executable)), m_deadline(deadline) {}
+    TimedSchedulingRecord(const TimedSchedulingRecord &) = delete;
+    TimedSchedulingRecord(TimedSchedulingRecord &&) = delete;
+    TimedSchedulingRecord & operator=(const TimedSchedulingRecord &) = delete;
+    TimedSchedulingRecord & operator=(TimedSchedulingRecord &&) = delete;
+public:
+    Executable & getExecutable() const noexcept { return *m_executable_p; }
+    clock_t::time_point getDeadline() const noexcept { return m_deadline; }
+    void setDeadline(clock_t::time_point deadline) noexcept { m_deadline = deadline; }
+    Link & getOrderedLink() noexcept { return m_link; }
+    const Link & getOrderedLink() const noexcept { return m_link; }
+private:
+    Executable * m_executable_p;
+    clock_t::time_point m_deadline;
+    Link m_link {};
 };
 
 } // namespace lcf::async

@@ -4,6 +4,7 @@
 #include <format>
 #include <iostream>
 #include <memory_resource>
+#include <optional>
 #include <semaphore>
 #include <stop_token>
 #include <thread>
@@ -43,13 +44,17 @@ int main()
 {
     std::array<std::byte, 16 * 1024> storage;
     std::pmr::monotonic_buffer_resource memory {storage.data(), storage.size(), std::pmr::null_memory_resource()};
-    async::OperationContext operation_context;
-    async::OperationContextInfo info;
+    async::RuntimeContextInfo info;
     info.setMemoryResources(memory, memory).setWorkerCount(2).setDispatcherCount(2);
     const auto caller_port_token = info.addPort(async::Priority::eHigh);
     const auto shared_scheduler_token = info.addSharedScheduler();
-    if (const auto ec = operation_context.create(std::move(info))) { std::cerr << ec.message() << '\n'; return 1; }
-    const auto submission_port = operation_context.getSubmissionPort(caller_port_token);
+    std::optional<async::RuntimeContext> runtime_context_slot;
+    if (const auto ec = async::RuntimeContext::emplace(runtime_context_slot, std::move(info))) {
+        std::cerr << ec.message() << '\n';
+        return 1;
+    }
+    auto & runtime_context = *runtime_context_slot;
+    const auto submission_port = runtime_context.getSubmissionPort(caller_port_token);
     auto shared_scheduler_handle = submission_port.getSchedulerHandle(shared_scheduler_token);
     shared_scheduler_handle.setPriority(async::Priority::eNormal);
     const auto caller_scheduler_handle = submission_port.getPortSchedulerHandle();
@@ -74,17 +79,17 @@ int main()
     std::thread::id merge_thread;
     std::stop_source done;
     auto operation = ex::connect(std::move(graph), MergeReceiver {sum, merge_thread, done});
-    if (const auto ec = operation_context.start()) { std::cerr << ec.message() << '\n'; return 1; }
+    if (const auto ec = runtime_context.start()) { std::cerr << ec.message() << '\n'; return 1; }
     ex::start(operation);
 
     const auto caller_thread = std::this_thread::get_id();
-    auto local_port = operation_context.getExecutionPort(caller_port_token);
+    auto local_port = runtime_context.getExecutionPort(caller_port_token);
     while (not done.stop_requested()) {
         if (not local_port.waitAndExecuteOne(done.get_token()).isSucceeded()) { break; }
     }
 
-    if (not done.stop_requested()) { operation_context.requestStop(); }
-    if (const auto ec = operation_context.drain()) { std::cerr << ec.message() << '\n'; return 1; }
+    if (not done.stop_requested()) { runtime_context.requestStop(); }
+    if (const auto ec = runtime_context.drain()) { std::cerr << ec.message() << '\n'; return 1; }
     const auto role = [&](std::thread::id id) {
         if (id == std::thread::id {}) { return "did not run"; }
         return id == caller_thread ? "caller" : "worker";

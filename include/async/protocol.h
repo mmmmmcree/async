@@ -12,6 +12,9 @@ namespace lcf::async {
 template <typename Type>
 concept sender_c = protocols::sender<Type>;
 
+template <typename Type, typename... Env>
+concept sender_in_c = protocols::sender_in<Type, Env...>;
+
 template <typename Type>
 concept receiver_c = protocols::receiver<Type>;
 

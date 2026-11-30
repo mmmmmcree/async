@@ -9,8 +9,7 @@
 LCF_ASYNC_EXPORT
 namespace lcf::async {
 
-template <rejecting_sink_c Sink, bool has_local_target>
-requires scheduling_record_c<typename Sink::value_t>
+template <scheduling_sink_c Sink, bool has_local_target>
 class SubmissionPort
 {
     using SchedulerHandle = ::lcf::async::SchedulerHandle<Sink>;
@@ -35,7 +34,7 @@ public:
     SchedulerHandle getSchedulerHandle(PortToken port_token) const noexcept
     { return this->getSchedulerHandle(port_token.getSchedulerToken()); }
     SchedulerHandle getPortSchedulerHandle() const noexcept requires has_local_target
-    { return this->getSchedulerHandle(m_domain); }
+    { return SchedulerHandle {*m_sink_p, m_domain.getIndex(), m_priority}; }
     Priority getPriority() const noexcept { return m_priority; }
 private:
     std::uint32_t getDomainId() const noexcept

@@ -8,11 +8,6 @@
 LCF_ASYNC_EXPORT
 namespace lcf::async::notify {
 
-template <typename Wakeable>
-concept wakeable_c = requires(Wakeable & wakeable) {
-    { wakeable.wake() } noexcept -> std::same_as<void>;
-};
-
 template <typename Waiter>
 concept signal_waiter_c = requires {
     typename Waiter::observation_t;

@@ -3,10 +3,11 @@
 #include <async/core/declarations/concepts.h>
 #include <async/core/executable/declarations/concepts.h>
 #include <async/core/notify/declarations/concepts.h>
-#include <async/core/notify/AnyWakeableRef.h>
 #include <async/core/notify/AtomicSequenceSignal.h>
 #include <async/core/notify/SignalNotifier.h>
 #include <async/core/notify/NoopNotifier.h>
+#include <async/core/wake/declarations/concepts.h>
+#include <async/core/wake/AnyWakeableRef.h>
 #include <async/core/policy/RoundRobin.h>
 #include <async/core/policy/utils/selected.h>
 #include <async/core/stream/utils/pull_one.h>
@@ -34,5 +35,6 @@
 #include <async/core/driver/DriverHandle.h>
 #include <async/core/driver/utils/drive_one.h>
 #include <async/core/policy/WeightedPriority.h>
+#include <async/core/EnumFlags.h>
 #include <async/core/error.h>
 #include <async/protocol.h>

@@ -7,7 +7,9 @@
 #include <async/execution/continuations.h>
 #include <async/execution/composition.h>
 #include <async/execution/scheduling.h>
+#include <async/execution/scope.h>
+#include <async/execution/task.h>
 #include <async/execution/sync_wait.h>
-
-LCF_ASYNC_EXPORT
-namespace lcf::async::exec::ext {}
+#include <async/execution/ext/empty_receiver.h>
+#include <async/execution/ext/timed.h>
+#include <async/execution/ext/with_stopped.h>

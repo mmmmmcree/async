@@ -8,12 +8,13 @@
 #include <algorithm>
 #include <array>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 namespace lcf::async::details {
 
 template <stream_c Stream, typename SelectionPolicy>
-requires selection_policy_c<SelectionPolicy, std::span<Stream>>
+requires (not std::is_pointer_v<Stream>) and selection_policy_c<SelectionPolicy, std::span<Stream>>
 class PriorityStream
 {
     using Bands = std::array<Stream, k_priority_count>;
@@ -38,19 +39,9 @@ public:
 public:
     value_t * pullOne() noexcept { return utils::pull_one(std::span<Stream> {m_bands} | utils::selected(m_policy)); }
     value_t * pullAny() noexcept requires drainable_stream_c<Stream> { return utils::pull_any(m_bands); }
-    bool isEmpty() const noexcept
-    {
-        return std::ranges::all_of(m_bands, [](const Stream & stream) {
-            if constexpr (std::is_pointer_v<Stream>) { return stream->isEmpty(); }
-            else { return stream.isEmpty(); }
-        });
-    }
+    bool isEmpty() const noexcept { return std::ranges::all_of(m_bands, &Stream::isEmpty); }
     void requeue(value_t & record) noexcept requires retry_stream_c<Stream>
-    {
-        auto & stream = m_bands[priority_index(record.getPriority())];
-        if constexpr (std::is_pointer_v<Stream>) { stream->requeue(record); }
-        else { stream.requeue(record); }
-    }
+    { m_bands[priority_index(record.getPriority())].requeue(record); }
 private:
     Bands m_bands;
     SelectionPolicy m_policy;

@@ -41,9 +41,12 @@ public:
             const auto observed = m_context_p->m_context_signal.observe();
             if (stop.stop_requested()) { return StepReport::make_from_stopped(); }
             const StepReport report = this->executeOne();
-            if (report.getCount() or report.isStopped() or report.isFailed()) { return report; }
-            if (report.isSucceeded()) { continue; }
-            m_context_p->m_context_signal.wait(observed);
+            switch (report.getResult()) {
+                case StepResult::eIdle: { m_context_p->m_context_signal.wait(observed); } break;
+                case StepResult::eSucceeded: { if (report.getCount() > 0) { return report; } } break;
+                case StepResult::eStopped:
+                case StepResult::eFailed: return report;
+            }
         }
     }
 private:

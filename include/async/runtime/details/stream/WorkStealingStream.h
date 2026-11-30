@@ -4,8 +4,9 @@
 #include <async/queue/utils/pop_one.h>
 
 #include <algorithm>
-#include <cassert>
+#include <memory>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 namespace lcf::async::details {
@@ -20,10 +21,9 @@ public:
 public:
     ~WorkStealingStream() noexcept = default;
     WorkStealingStream() = delete;
-    WorkStealingStream(QueueSpan queues, std::size_t local_index, StealSelectionPolicy selection_policy = {}) noexcept(
+    explicit WorkStealingStream(Queue & local_queue, QueueSpan steal_peers = {}, StealSelectionPolicy selection_policy = {}) noexcept(
         std::is_nothrow_move_constructible_v<StealSelectionPolicy>) :
-        m_queues(queues), m_local_index(local_index), m_selection_policy(std::move(selection_policy))
-    { assert(m_queues.empty() or m_local_index < m_queues.size()); }
+        m_local_p(std::addressof(local_queue)), m_steal_peers(steal_peers), m_selection_policy(std::move(selection_policy)) {}
     WorkStealingStream(const WorkStealingStream &) = default;
     WorkStealingStream(WorkStealingStream &&) = default;
     WorkStealingStream & operator=(const WorkStealingStream &) = default;
@@ -31,20 +31,19 @@ public:
 public:
     value_t * pullOne() noexcept
     {
-        if (m_queues.empty()) { return nullptr; }
-        Queue * const local_p = m_queues[m_local_index];
-        if (value_t * value_p = queue::utils::pop_one<queue::utils::from_back>(local_p)) { return value_p; }
-        if (m_queues.size() == 1) { return nullptr; }
-        for (Queue * queue_p : m_queues | utils::selected(m_selection_policy)) {
-            if (queue_p == local_p) { continue; }
-            if (value_t * value_p = queue::utils::pop_one(queue_p)) { return value_p; }
+        if (value_t * const value_p = queue::utils::pop_one<queue::utils::from_back>(m_local_p)) { return value_p; }
+        if (m_steal_peers.empty()) { return nullptr; }
+        for (Queue * queue_p : m_steal_peers | utils::selected(m_selection_policy)) {
+            if (queue_p == m_local_p) { continue; }
+            if (value_t * const value_p = queue::utils::pop_one(queue_p)) { return value_p; }
         }
         return nullptr;
     }
-    bool isEmpty() const noexcept { return std::ranges::all_of(m_queues, [](Queue * queue_p) { return queue_p->isEmpty(); }); }
+    bool isEmpty() const noexcept
+    { return m_local_p->isEmpty() and std::ranges::all_of(m_steal_peers, &Queue::isEmpty); }
 private:
-    QueueSpan m_queues;
-    std::size_t m_local_index;
+    Queue * m_local_p;
+    QueueSpan m_steal_peers;
     StealSelectionPolicy m_selection_policy;
 };
 

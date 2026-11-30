@@ -7,11 +7,11 @@
 LCF_ASYNC_EXPORT
 namespace lcf::async {
 
-class OperationContextInfo;
+class RuntimeContextInfo;
 
 class SchedulerToken
 {
-    friend class OperationContextInfo;
+    friend class RuntimeContextInfo;
 public:
     ~SchedulerToken() noexcept = default;
     SchedulerToken() = delete;
@@ -33,7 +33,7 @@ private:
 
 class PortToken
 {
-    friend class OperationContextInfo;
+    friend class RuntimeContextInfo;
 public:
     ~PortToken() noexcept = default;
     PortToken() = delete;
