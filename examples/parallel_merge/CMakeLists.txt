@@ -1,0 +1,8 @@
+set(parallel_merge_target ${lib_example_target_prefix}_parallel_merge)
+add_executable(${parallel_merge_target} ${lib_example_exclude_from_all} parallel_merge_main.cpp)
+if(UNIX)
+    find_package(Threads REQUIRED)
+    lcf_executable_target(${parallel_merge_target} Threads::Threads)
+else()
+    lcf_executable_target(${parallel_merge_target})
+endif()

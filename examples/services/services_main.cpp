@@ -1,5 +1,5 @@
-#include "library_under_test.h"
-#include "file_watcher.h"
+#include <async/async.h>
+#include "platform/file_watcher.h"
 
 #include <algorithm>
 #include <array>
@@ -246,7 +246,7 @@ bool run_tasks(std::uint32_t worker_count, bool paced)
 int main(int argc, char ** argv)
 try {
     if (argc > 3 or (argc == 3 and std::string_view {argv[2]} != "--unpaced")) {
-        std::cerr << "Usage: async_sandbox_services [worker-count] [--unpaced]\n";
+        std::cerr << "Usage: async_example_services [worker-count] [--unpaced]\n";
         return 1;
     }
     std::uint32_t worker_count = 0;
