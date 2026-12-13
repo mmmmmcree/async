@@ -46,7 +46,7 @@ function(lcf_dependency)
                 "Make ${package} discoverable with ${package}_DIR or CMAKE_PREFIX_PATH, "
                 "or supply the enabled test framework targets (GTest::gtest_main / "
                 "benchmark::benchmark) before add_subdirectory(${lib_name}) to build tests in the same tree. "
-                "${lib_option_prefix}_TESTS_IN_MAIN_BUILD=ON also keeps parent targets, but resolves "
+                "${lib_option_prefix}_IN_MAIN_BUILD=ON also keeps parent targets, but resolves "
                 "missing test frameworks during configuration.")
         endif()
         if(NOT dependency_INCLUDE_DIRECTORIES)

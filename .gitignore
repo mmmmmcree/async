@@ -1,1 +1,2 @@
-# Local build trees contain their own .gitignore.
+# Local CMake user presets (out-of-source build directories self-ignore via generated .gitignore)
+CMakeUserPresets.json

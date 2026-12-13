@@ -16,6 +16,6 @@ else()
         COMPILE_FEATURES cxx_std_20)
     target_compile_definitions(${lib_target} ${lib_scope} LCF_ASYNC_USE_STD_EXECUTION=0)
     target_compile_options(${lib_target} ${lib_scope}
-        "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:externConstexpr;/bigobj>")
+        "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus;/Zc:preprocessor;/Zc:externConstexpr;/bigobj>")
 endif()
 message(STATUS "${lib_name}: execution provider = ${async_execution_provider}")

@@ -1,10 +1,11 @@
 include_guard(DIRECTORY)
 
-# Developer-only components; this file is loaded only when BUILD_TESTS is enabled.
-option(${lib_option_prefix}_BUILD_VERIFY "Build ${lib_name} GoogleTest verification" ON)
-option(${lib_option_prefix}_BUILD_SANDBOX "Build the ${lib_name} sandbox" ON)
-option(${lib_option_prefix}_BUILD_BENCHMARKS "Build ${lib_name} Google Benchmark programs" ON)
-
-# Also available to parent projects whose targets cannot cross a nested build boundary.
-option(${lib_option_prefix}_TESTS_IN_MAIN_BUILD "Build development programs in this CMake tree" OFF)
-mark_as_advanced(${lib_option_prefix}_TESTS_IN_MAIN_BUILD)
+# Automated test suites; loaded only when BUILD_TESTS is enabled.
+option(${lib_option_prefix}_BUILD_VERIFY "Register ${lib_name} GoogleTest verification target" ON)
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/benchmark/CMakeLists.txt")
+    include("${lib_root}/cmake/utilities/dependencies/deps_manifest.cmake")
+    lcf_deps_manifest_is_satisfied("${CMAKE_CURRENT_LIST_DIR}/benchmark/deps.json" _lcf_benchmark_deps_ready)
+    option(${lib_option_prefix}_BUILD_BENCHMARKS
+        "Build ${lib_name} Google Benchmark programs (fetches tests/benchmark/deps.json when enabled)"
+        ${_lcf_benchmark_deps_ready})
+endif()

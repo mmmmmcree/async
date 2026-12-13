@@ -1,0 +1,17 @@
+{
+    "dependencies": {
+        "googlebenchmark": {
+            "package": "benchmark",
+            "target": "benchmark::benchmark",
+            "git_repository": "https://github.com/google/benchmark.git",
+            "git_tag": "v1.9.5",
+            "git_shallow": true,
+            "cmake_vars": {
+                "BENCHMARK_ENABLE_TESTING": false,
+                "BENCHMARK_ENABLE_GTEST_TESTS": false,
+                "BENCHMARK_ENABLE_INSTALL": false,
+                "BENCHMARK_ENABLE_WERROR": false
+            }
+        }
+    }
+}
